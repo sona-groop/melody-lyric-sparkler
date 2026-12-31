@@ -17,5 +17,5 @@ D=":$(cat "$T/displayno")"; [ "$D" != ":0" ] || { echo "Refusing to use the real
 python3 tests/fake_ai.py "$T/aiport" & APID=$!   # a pretend AI, on this computer only
 for _ in $(seq 50); do [ -s "$T/aiport" ] && break; sleep 0.1; done
 env -i PATH="$PATH" HOME="$T/home" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/home/.config" DISPLAY="$D" NO_AT_BRIDGE=1 \
-  BP_TEST=1 BP_SELFTEST=1 BP_AI_URL="http://127.0.0.1:$(cat "$T/aiport")" BP_SHOTS="${BP_SHOTS:-}" \
+  BP_TEST=1 BP_SELFTEST=1 BP_AI_URL="http://127.0.0.1:$(cat "$T/aiport")" BP_SHOTS="${BP_SHOTS:-}" BP_CHIAKI_FILE="${BP_CHIAKI_FILE:-}" BP_ORT="${BP_ORT:-}" \
   dbus-run-session -- timeout 600 electron --no-sandbox "$T/app" 2>&1 | grep -E 'SELFTEST' || echo "no self-test result"

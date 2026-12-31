@@ -58,9 +58,19 @@ function tuneRows(kind, chords, o, rnd) {
     return row;
   });
 }
+// ---- Who can sing, besides the built-in singers. kind neural: Chiaki (neural.js). sing and read: you (yourvoice.js).
+// back: the built-in singer for the other voices in the chorus.
+var MORE = [
+  { id: "chiaki", name: "Chiaki, a woman with a real voice", kind: "neural", mid: 63, gender: 0, back: "woman" },
+  { id: "chiakiyoung", name: "Chiaki, as a young man", kind: "neural", mid: 57, gender: -0.42, back: "man" },
+  { id: "chiakideep", name: "Chiaki, as a man with a deep voice", kind: "neural", mid: 52, gender: -1, back: "man" },
+  { id: "mesing", name: "Me: I sing it myself", kind: "sing" },
+  { id: "meread", name: "Me: I read it, and the app makes me sing", kind: "read" }
+];
+function who_(id, mid) { if (SSV.BY[id]) return SSV.BY[id]; var x = MORE.filter(function (w) { return w.id === id; })[0]; if (!x || x.kind === "neural") return x || null; mid = mid >= 40 && mid <= 70 ? mid : 56; return { id: x.id, kind: x.kind, mid: mid, back: mid >= 57 ? "woman" : "man" }; }
 // ---- The whole song. song: { title, parts }, M: { style, singer, key, tempo, seed, harmony, band }
 function compose(song, M) {
-  var S = BY[M.style] || STYLES[0], rnd = SSL.dice((M.seed || 1) * 2654435761), who = SSV.BY[M.singer], mid = who ? who.mid : 65, tempo = clamp(M.tempo || S.tempo, 50, 180), bars = S.meter === 3 ? 4 : 2, lineBeats = bars * S.meter;
+  var S = BY[M.style] || STYLES[0], rnd = SSL.dice((M.seed || 1) * 2654435761), who = who_(M.singer, M.mid), mid = who ? who.mid : 65, tempo = clamp(M.tempo || S.tempo, 50, 180), bars = S.meter === 3 ? 4 : 2, lineBeats = bars * S.meter;
   var key = M.key === undefined || M.key === null || M.key < 0 ? T.mod(mid - 4 + rnd(5) - (S.mode === "minor" ? 3 : 0), 12) : M.key, o = { style: S, key: key, mid: mid }, prog = {}, rows = {}, P = [], ev = [], voc = [], at = 0, lines = [];
   ["verse", "chorus", "bridge"].forEach(function (k) { prog[k] = T.roman(S[k][rnd(S[k].length)], key, lineBeats / 4); rows[k] = tuneRows(k, prog[k], o, rnd); }); prog.pre = T.roman(S.mode === "minor" ? "iv bVI bVII bVII" : "ii IV V V", key, lineBeats / 4); rows.pre = tuneRows("pre", prog.pre, o, rnd); prog.outro = prog.chorus; rows.outro = rows.chorus;
   var tonic = T.chord(key, S.mode === "minor" ? "min" : "maj", lineBeats / 2), five = T.roman(S.mode === "minor" ? "V" : "V", key, lineBeats / 4)[0];
@@ -84,7 +94,7 @@ function compose(song, M) {
       if (S.beat[0] === "swing" || S.beat[0] === "shuffle") notes.forEach(function (q) { if (Math.abs(q.t * 2 % 2) === 1) { q.t += 0.16; q.d = Math.max(0.35, q.d - 0.16); } }); swingGaps(notes);
       // The note before must end in time for this line.
       var prev = voc.length ? voc[voc.length - 1].notes : null; if (prev && notes.length) { prev = prev[prev.length - 1]; prev.d = Math.min(prev.d, Math.max(0.4, notes[0].t - prev.t - 0.1)); }
-      if (notes.length) voc.push({ notes: notes, kind: kind, part: pi }); lines.push({ part: pi, line: x.li, at: at, text: x.text }); at += lineBeats;
+      if (notes.length) voc.push({ notes: notes, kind: kind, part: pi, text: x.text }); lines.push({ part: pi, line: x.li, at: at, text: x.text }); at += lineBeats;
     });
     P.push({ name: names[pi], t: kind, part: pi, at: start, beats: at - start });
   });
@@ -104,21 +114,24 @@ function compose(song, M) {
     if (isFirst && big && S.beat[1] !== "none") ev.push({ t: at, d: 1, n: "crash", v: 0.55, p: "drum", inst: "drum" });
   }
   ev.sort(function (a, b) { return a.t - b.t; });
-  return { title: song.title, style: S.id, singer: M.singer, harmony: !!M.harmony && !!who, tempo: tempo, meter: S.meter, key: key, mode: S.mode, beats: at, secs: at * 60 / tempo + 2, sung: first, parts: P, lines: lines, ev: ev, voc: voc, mix: { band: M.band === undefined ? 80 : M.band }, seed: M.seed || 1, endAt: endAt };
+  return { title: song.title, style: S.id, singer: M.singer, mid: mid, harmony: !!M.harmony && !!who, tempo: tempo, meter: S.meter, key: key, mode: S.mode, beats: at, secs: at * 60 / tempo + 2, sung: first, parts: P, lines: lines, ev: ev, voc: voc, mix: { band: M.band === undefined ? 80 : M.band }, seed: M.seed || 1, endAt: endAt };
 }
 // A second voice: the next note of the chord above or below the tune.
 function second(n, c, up) { var list = pcs(c).slice(0, 3); for (var i = 3; i < 10; i++) if (list.indexOf(T.mod(n + (up ? i : -i), 12)) >= 0) return n + (up ? i : -i); return n + (up ? 4 : -4); }
 // ---- Playing it all into one sound, in small steps, so the window never stands still.
+// P.lead: the lines that Chiaki sang, or that you read, one for every line of P.voc; P.take: your own singing. SST.voices makes them.
 // Call step() until it gives back true; done() says how far it is, from 0 to 1, and sound holds the result.
 function job(P) {
-  var q = 60 / P.tempo, n = Math.ceil(P.secs * RATE), l = new Float32Array(n), r = new Float32Array(n), v = null, wide = null, steps = [], i, J = { n: 0, sound: null }, who = SSV.BY[P.singer], bandLoud = (P.mix.band === undefined ? 80 : P.mix.band) / 80 * (who ? 0.52 : 0.85);
+  var q = 60 / P.tempo, n = Math.ceil(P.secs * RATE), l = new Float32Array(n), r = new Float32Array(n), v = null, wide = null, steps = [], i, J = { n: 0, sound: null }, who = who_(P.singer, P.mid), made = who && (who.back || who.id), guide = P.guide || "", soft = who && who.kind ? 0.6 : 1, bandLoud = (P.mix.band === undefined ? 80 : P.mix.band) / 80 * (who ? 0.52 : 0.85);
   for (i = 0; i < P.ev.length; i += 60) (function (from) { steps.push(function () {
     for (var k = from; k < Math.min(P.ev.length, from + 60); k++) { var e = P.ev[k], at = Math.round(e.t * q * RATE); if (at >= n) continue;
       if (e.p === "drum") { var b = Y.tone("drum", e.n, 0); Y.lay(l, r, b, at, b.length, 1, e.v * 0.55 * bandLoud, Y.PAN[e.n], false); continue; }
       var tail = Math.round((Y.TAIL[e.inst] || 0.12) * RATE), hold = Math.round(e.d * q * RATE); Y.lay(l, r, Y.tone(e.inst, e.n, (hold + tail) / RATE), at, hold, tail, e.v * Y.LEVEL[e.inst] * bandLoud, e.p === "bass" ? 0 : e.p === "pad" ? (e.n % 2 ? 0.3 : -0.3) : clamp((e.n - 62) / 50, -0.35, 0.35), false); }
   }); })(i);
+  // How much louder a real voice must be, to be as loud as the built-in singers.
+  function even(b) { var l = []; for (var i = 0; i + 960 < b.length; i += 960) { var s = 0; for (var j = 0; j < 960; j += 4) s += b[i + j] * b[i + j]; s = Math.sqrt(s / 240); if (s > 0.02) l.push(s); } l.sort(function (a, b) { return a - b; }); return l.length ? clamp(0.21 / l[l.length >> 1], 0.6, 2) : 1; }
   function mixIn(to, s, gain) { var at = Math.round(s.at * RATE), b = s.b; for (var k = Math.max(0, -at); k < b.length && at + k < n; k++) to[at + k] += b[k] * gain; }
-  if (who) {
+  if (who && !guide) {
     // The band steps back while somebody sings, and comes forward again in between.
     steps.push(function () {
       v = new Float32Array(n); wide = new Float32Array(n); var g = 1, k = 0, slow = 1 - Math.exp(-1 / (0.12 * RATE)), list = P.voc.map(function (x) { var z = x.notes[x.notes.length - 1]; return [(x.notes[0].t * q - 0.25) * RATE, (z.t + z.d) * q * RATE]; }), low = { bells: 0.42 }[BY[P.style].inst[0]] || 0.6;
@@ -126,12 +139,14 @@ function job(P) {
     });
     P.voc.forEach(function (x, k) {
       var sec = function (f, late) { return x.notes.map(function (z) { return { t: z.t * q + (late || 0), d: z.d * q, n: f ? f(z) : z.n, on: z.on, v: z.v, co: z.co }; }); };
-      steps.push(function () { mixIn(v, SSV.sing(sec(), P.singer, P.seed + k), 0.62); });
-      if (P.harmony && (x.kind === "chorus" || x.kind === "outro")) { steps.push(function () { mixIn(wide, SSV.sing(sec(function (z) { return second(z.n, z.chord, true); }, 0.012), P.singer, P.seed + k + 500), 0.17); }); steps.push(function () { mixIn(wide, SSV.sing(sec(function (z) { return second(z.n, z.chord, false); }, 0.021), P.singer === "woman" || P.singer === "highwoman" ? "soft" : P.singer, P.seed + k + 900), 0.15); }); }
+      if (P.take === undefined) steps.push(function () { var s = P.lead && P.lead[k]; if (s) mixIn(v, s, 0.62 * even(s.b)); else mixIn(v, SSV.sing(sec(), made, P.seed + k), 0.62); });
+      if (P.harmony && (x.kind === "chorus" || x.kind === "outro")) { steps.push(function () { mixIn(wide, SSV.sing(sec(function (z) { return second(z.n, z.chord, true); }, 0.012), made, P.seed + k + 500), 0.17 * soft); }); steps.push(function () { mixIn(wide, SSV.sing(sec(function (z) { return second(z.n, z.chord, false); }, 0.021), made === "woman" || made === "highwoman" ? "soft" : made, P.seed + k + 900), 0.15 * soft); }); }
     });
-  } else if (P.singer === "flute") P.voc.forEach(function (x) { steps.push(function () { x.notes.forEach(function (z) { var hold = Math.round(z.d * q * RATE * 0.93), tail = Math.round(0.07 * RATE); Y.lay(l, r, Y.tone("flute", z.n + 12, (hold + tail) / RATE), Math.round(z.t * q * RATE), hold, tail, 0.2, 0, false); }); }); });
+    if (P.take) steps.push(function () { mixIn(v, P.take, 0.64 * even(P.take.b)); });
+  } else if (guide === "voice") P.voc.forEach(function (x, k) { steps.push(function () { var s = SSV.sing(x.notes.map(function (z) { return { t: z.t * q, d: z.d * q, n: z.n, on: z.on, v: z.v, co: z.co }; }), made, P.seed + k); mixIn(l, s, 0.3); mixIn(r, s, 0.3); }); });
+  else if (P.singer === "flute" || guide === "flute") P.voc.forEach(function (x) { steps.push(function () { x.notes.forEach(function (z) { var hold = Math.round(z.d * q * RATE * 0.93), tail = Math.round(0.07 * RATE); Y.lay(l, r, Y.tone("flute", z.n + 12, (hold + tail) / RATE), Math.round(z.t * q * RATE), hold, tail, 0.2, 0, false); }); }); });
   // A room around the singer.
-  if (who) {
+  if (who && !guide) {
     var combs = [[1687, 1601, 2053, 2251], [1747, 1559, 1999, 2311]].map(function (c) { return c.map(function (d) { return { b: new Float32Array(d), p: 0, s: 0 }; }); }), all = [[605, 480], [631, 453]].map(function (c) { return c.map(function (d) { return { b: new Float32Array(d), p: 0 }; }); }), part = RATE * 8, wet = { lullaby: 0.2, ballad: 0.2, sad: 0.22, gospel: 0.2 }[P.style] || 0.14;
     for (i = 0; i < n; i += part) (function (from) { steps.push(function () {
       var to = Math.min(n, from + part), out = [l, r];
@@ -144,6 +159,26 @@ function job(P) {
   });
   J.step = function () { if (J.n < steps.length) steps[J.n++](); return J.n >= steps.length; }; J.done = function () { return J.n / steps.length; }; J.steps = steps.length; return J;
 }
+// The voices that need time or a model, before job(P). env: run (the models), take(id) and rest() give promises,
+// going() is false when it must stop, progress(part), cache (an object that keeps the lines Chiaki sang).
+function voices(P, env) {
+  var who = who_(P.singer, P.mid), q = 60 / P.tempo, i = 0, sung = []; if (!who || !who.kind || P.guide) return Promise.resolve(true);
+  var secs = function (x) { return x.notes.map(function (z) { return { t: z.t * q, d: z.d * q, n: z.n, on: z.on, v: z.v, co: z.co }; }); };
+  if (who.kind === "sing") return env.take(P.rec.id).then(function (x) { if (!x) throw new Error("no recording"); return SSY.sung(x, P.voc.map(secs), P.rec, env); }).then(function (t) { P.take = t; return true; });
+  var takes = {}, next = function () {
+    if (!env.going()) return Promise.resolve(false); if (i >= P.voc.length) { P.lead = sung; return Promise.resolve(true); } env.progress(i / P.voc.length); var x = P.voc[i], notes = secs(x), p, t0 = notes[0].t;
+    if (who.kind === "neural") {
+      // A line that comes back with the same notes is sung once.
+      var rel = notes.map(function (z) { return Object.assign({}, z, { t: +(z.t - t0).toFixed(4), d: +z.d.toFixed(4) }); }), id = JSON.stringify([who.id, rel]); if (!env.cache) env.cache = {};
+      p = env.cache[id] ? Promise.resolve(env.cache[id]) : SSN.sing(env.run, rel, { gender: who.gender }).then(function (s) { SSV.even(s.b); var keys = Object.keys(env.cache); if (keys.length > 60) delete env.cache[keys[0]]; env.cache[id] = { at: s.at, b: s.b }; return s; });
+      p = p.then(function (s) { return { at: s.at + t0, b: s.b }; });
+    } else {
+      var rid = P.reads && P.reads[x.text]; p = !rid ? Promise.resolve(null) : (takes[rid] ? Promise.resolve(takes[rid]) : env.take(rid).then(function (y) { return y && (takes[rid] = { x: y = SSY.clean(y), found: SSY.find(y, notes) }); })).then(function (t) { return t && t.found ? SSY.sing(t.x, t.found, notes, env.run) : null; });
+    }
+    return p.then(function (s) { sung.push(s); i++; return env.rest(); }).then(next);
+  };
+  return next();
+}
 function render(P) { var j = job(P); while (!j.step()) { /* on */ } return j.sound; }
 function secOf(P, beat) { return beat * 60 / P.tempo; }
 // Which part and which line are heard at this moment.
@@ -153,6 +188,6 @@ function midi(P) {
   var S = BY[P.style], pick = function (p) { return P.ev.filter(function (e) { return e.p === p; }); }, tune = []; P.voc.forEach(function (x) { x.notes.forEach(function (z) { tune.push({ t: z.t, d: z.d, n: z.n, v: 0.85, word: z.word }); }); });
   return Y.midi({ name: P.title, tempo: P.tempo, meter: P.meter }, [["Voice", 0, 53, tune], ["Chords", 1, Y.PROGRAM[S.inst[1]], pick("chord")], ["Bass", 2, Y.PROGRAM.bass, pick("bass")], ["Backing", 3, Y.PROGRAM[S.pad || "strings"], pick("pad")], ["Drums", 9, 0, pick("drum")]]);
 }
-return { STYLES: STYLES, BY: BY, NOBODY: NOBODY, compose: compose, place: place, parts: parts, job: job, render: render, secOf: secOf, partAt: partAt, lineAt: lineAt, midi: midi };
+return { STYLES: STYLES, BY: BY, NOBODY: NOBODY, MORE: MORE, who: who_, voices: voices, compose: compose, place: place, parts: parts, job: job, render: render, secOf: secOf, partAt: partAt, lineAt: lineAt, midi: midi };
 })();
 if (typeof module !== "undefined") module.exports = SST;

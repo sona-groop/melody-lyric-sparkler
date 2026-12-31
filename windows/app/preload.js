@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld("AppHost", {
   call: (method, args) => ipcRenderer.invoke("host", method, args),
   screenReader: () => ipcRenderer.sendSync("reader"),
   hasKey: ipcRenderer.sendSync("hasKey"),
+  chiaki: ipcRenderer.sendSync("chiaki"),
+  onChiaki: f => { ipcRenderer.on("chiaki", (_e, what, value) => f(what, value)); },
   testAI: ipcRenderer.sendSync("testAI"),
+  testChiaki: ipcRenderer.sendSync("testChiaki"),
   test: ipcRenderer.sendSync("test")
 });

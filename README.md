@@ -33,18 +33,40 @@ Read what an AI wrote before you share it. It can make mistakes, or write a line
 ## Step 2: the music
 
 - **13 styles**: pop, ballad, country, folk, rock, gospel, dance, soul, jazz swing, reggae, waltz, lullaby, and sad.
-- **Five singers**: a woman, a high woman's voice, a man, a deep man's voice, and a soft voice, with more voices in the
-  chorus. Or nobody, so that you can sing it yourself, with or without a flute that plays the tune.
+- **Who sings**: one of five built-in singers, Chiaki with her real voice, or you. See below.
 - The strong parts of your words fall on the strong beats, and each verse has the same tune, like a real song.
 - **Another tune** gives the same words new music. Choose the speed, the key, and how loud the band is.
 - **Save** the song as a WAV sound file, as MIDI with the words for other music programs, or the lyrics as text.
 
+## Who sings
+
+- **Five built-in singers**: a woman, a high woman's voice, a man, a deep man's voice, and a soft voice, with more voices in
+  the chorus. They work everywhere, at once, and sound like a computer that sings.
+- **Chiaki, on Windows and Linux**: a singer made from a real voice. She sings as a woman, as a young man, or as a man
+  with a deep voice, and is much easier to understand. The app downloads her when you ask for her: 450 megabytes, one
+  time, free. After that she works without the internet. A song takes her about as long as the singing lasts.
+- **Me: I sing it myself**: put on headphones. The band plays, with a soft singer or a flute in your ear to help you, or
+  the band alone. You sing, and the app puts your voice on the beat and mixes it with the band. You can move your voice a
+  little earlier or later, and let the app move your notes onto the tune.
+- **Me: I read it, and the app makes me sing**: the app says a line, you hear a beep, and you read the line aloud in your
+  normal voice. When you are silent, the next line comes. Then your own voice sings the tune. Every line is read only
+  once, also when it comes back, and you can change the tune, the speed and the key later without reading again.
+- **Nobody**: only the band, with or without a flute that plays the tune.
+
+The microphone is only on after you press a button to record. Your recordings stay on your device. They are not in
+Android's backups, and a button takes them away.
+
+Chiaki is the voicebank CHiAKi 1.8.3 for DiffSinger, from chiaki.ch. She has her own terms, which come with her in the
+file `terms.txt` and are at https://huggingface.co/chiakic/chiaki-diffsinger. You may use songs with her in any way,
+also to sell them. When you share one, write: `Vocal: CHiAKi (DiffSinger)`. You may not use her to pretend to be somebody.
+
 ## Good to know
 
-Without an AI, the lyrics are put together from lines that were written for this app. The singers are made
-from numbers, not from recordings, so they sound like a computer that sings. In our tests, a speech recognizer
+Without an AI, the lyrics are put together from lines that were written for this app. The built-in singers are made
+from numbers, not from recordings. In our tests, a speech recognizer
 understood about two thirds of the words when a voice sang alone, and about half with the band. Lively songs and lower voices
-were clearest, and slow, soft songs with a high voice were hardest. Lines of 6 to 12 syllables sing best. If a name is sung wrong, write it the way it sounds. The words are English.
+were clearest, and slow, soft songs with a high voice were hardest. Of Chiaki alone it understood
+nearly every word. Lines of 6 to 12 syllables sing best. If a name is sung wrong, write it the way it sounds. The words are English.
 
 You may use the songs you make in any way you like. For words from an AI, the rules of that AI count too.
 
@@ -60,8 +82,8 @@ On a phone, use the buttons.
 ## What speaks
 
 Your screen reader, or the computer's or phone's own voice, or nothing. Large text and high contrast are there too.
-Everything is saved by itself, and stays on your device. Song Shaker only uses the internet when you press a button that
-asks Claude. Then it sends what you typed for it, and the lyrics it must change, to Anthropic, the maker of Claude, which
+Everything is saved by itself, and stays on your device. Song Shaker only uses the internet when you press the button that
+downloads Chiaki, or a button that asks Claude. Then it sends what you typed for it, and the lyrics it must change, to Anthropic, the maker of Claude, which
 can keep requests for 30 days or more. Your key is kept on your device, apart from your songs: on Windows it is locked
 to your account, on Linux it is a file that only you can read, and on Android it is left out of backups. On the web page it
 is kept in the browser, so do not use a key there on a computer you share.
@@ -79,7 +101,8 @@ Every release has:
 ## Tests
 
 `node tests/test_core.js` checks the words and rhymes, every pair of lines, tunes in every style, the sound and MIDI
-files, the AI helper with many kinds of answers, and the pages with thousands of random keys. The windows are tested with
+files, the AI helper with many kinds of answers, and the pages with thousands of random keys. Recording is tested with a
+sound file in place of a microphone. The windows are tested with
 a pretend AI on the same computer, so the tests cost nothing. The other files in `tests` run the windows on a hidden screen,
 listen to what a screen reader gets, and try the Linux download on each Linux family.
 
@@ -88,4 +111,5 @@ Copyright (C) 2026 Carol and Josh (jhdrummer3). GNU AGPL version 3 or later.
 
 How words sound comes from the CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University; its
 license is at the top of `www/dict.js`. The marks for common words come from the SCOWL word lists, Copyright 2000-2018
-by Kevin Atkinson.
+by Kevin Atkinson. The singer Chiaki is made by the people of chiaki.ch; her vocoder is Copyright 2026 Chiaki.C, Apache
+License 2.0. Her models run with ONNX Runtime, Copyright (C) Microsoft Corporation, MIT license, and NumPy, BSD license.

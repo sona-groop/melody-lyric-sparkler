@@ -4,13 +4,13 @@
 // takes what you ask an AI to it. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
 const { app, BrowserWindow, Menu, ipcMain, session, clipboard, safeStorage } = require("electron");
-const path = require("path"), fs = require("fs");
+const path = require("path"), fs = require("fs"), chiaki = require("./chiaki.js");
 // The app was called Song Spark before 1.2.0. Its songs and settings stay in that folder.
 app.setPath("userData", path.join(app.getPath("appData"), "Song Spark"));
 if (!app.requestSingleInstanceLock()) app.quit();
 // Tests only (never set on a real computer): no sound is heard, no speech, and a self-test.
 const TEST = process.env.BP_TEST === "1";
-if (TEST) { app.commandLine.appendSwitch("mute-audio"); app.commandLine.appendSwitch("disable-speech-api"); }
+if (TEST) { app.commandLine.appendSwitch("mute-audio"); app.commandLine.appendSwitch("disable-speech-api"); app.commandLine.appendSwitch("use-fake-device-for-media-stream"); }
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 const TEST_AI = TEST && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BP_AI_URL || "") ? process.env.BP_AI_URL : "";
 let win = null, asking = null;
@@ -18,6 +18,8 @@ let win = null, asking = null;
 const keyFile = () => path.join(app.getPath("userData"), "ai-key");
 const lock = k => TEST ? Buffer.from(k) : safeStorage.encryptString(k), unlock = b => TEST ? b.toString() : safeStorage.decryptString(b);
 ipcMain.on("hasKey", e => { e.returnValue = fs.existsSync(keyFile()); });
+ipcMain.on("chiaki", e => { e.returnValue = !chiaki.runs() ? "never" : chiaki.here() ? "ready" : "none"; });
+ipcMain.on("testChiaki", e => { e.returnValue = TEST && !!process.env.BP_CHIAKI_FILE; });
 ipcMain.on("testAI", e => { e.returnValue = !!TEST_AI; });
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 ipcMain.on("reader", e => { e.returnValue = app.accessibilitySupportEnabled; });
@@ -41,6 +43,9 @@ const methods = {
     try { const r = await session.fromPartition("ai").fetch((TEST_AI || base) + q.path, { method: q.method, headers: head, body: q.body ? JSON.stringify(q.body) : undefined, signal: ctl.signal, redirect: "error", credentials: "omit" }); return { status: r.status, text: (await r.text()).slice(0, 4000000) }; }
     catch (e) { return { error: slow ? "slow" : "offline" }; } finally { clearTimeout(t); if (asking === ctl) asking = null; }
   },
+  chiaki: a => { if (a.what === "get") chiaki.get((k, v) => { if (win && !win.isDestroyed()) win.webContents.send("chiaki", k, v); }); else if (a.what === "stop") chiaki.stop(); else if (a.what === "drop") chiaki.drop(); return true; },
+  sing: q => chiaki.sing(q),
+  singStop: () => { chiaki.close(); return true; },
   aiStop: () => { if (asking) asking.abort(); return true; },
   shot: async a => { if (!TEST || !process.env.BP_SHOTS || !/^[\w-]+$/.test(a.name || "")) return false; const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(process.env.BP_SHOTS, a.name + ".png"), img.toPNG()); return true; }
 };
@@ -48,7 +53,8 @@ ipcMain.handle("host", (_e, method, args) => { const f = Object.prototype.hasOwn
 if (process.platform === "win32") app.setAppUserModelId("org.sona.SongShaker");
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file|blob|data|devtools):/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  // The microphone, and nothing else: no camera, no place.
+  const mic = (p, d) => p === "media" && !!d && !(d.mediaTypes || []).includes("video") && d.mediaType !== "video"; session.defaultSession.setPermissionRequestHandler((_w, p, done, d) => done(mic(p, d) && (d.mediaTypes || []).includes("audio"))); session.defaultSession.setPermissionCheckHandler((_w, p, _o, d) => mic(p, d));
   // No Edit menu: its keys would take Control C, V and Z away from the lyrics. Text boxes have them anyway.
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: "&File", submenu: [{ role: "quit", label: "E&xit" }] },
@@ -58,10 +64,10 @@ app.whenReady().then(() => {
     webPreferences: { preload: path.join(__dirname, "preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", e => e.preventDefault());
-  if (TEST) win.webContents.on("console-message", e => { if (e.level === "error" || e.level === "warning") console.log("SELFTEST console: " + e.message); });
+  if (TEST) win.webContents.on("console-message", e => { if ((e.level === "error" || e.level === "warning") && !/ScriptProcessorNode/.test(e.message)) console.log("SELFTEST console: " + e.message); });
   win.loadFile(path.join(__dirname, "www", "index.html"));
   if (TEST && process.env.BP_SELFTEST) win.webContents.on("did-finish-load", () => {
     win.webContents.executeJavaScript("window.appSelfTest()", true).then(r => { console.log("SELFTEST " + r); app.quit(); }, e => { console.log("SELFTEST FAILED " + e); app.exit(1); });
   });
 });
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => { chiaki.stop(); chiaki.close(); app.quit(); });

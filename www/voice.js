@@ -96,15 +96,15 @@ function sing(notes, who, seed) {
       dc = v - dcx + 0.996 * dc; dcx = v; out[i] = dc;
     }
   }
-  even(out, notes, start); return { at: start, b: out };
+  even(out); return { at: start, b: out };
 }
 // Makes the loud vowels softer and the soft ones louder, the way a singer does.
-function even(b, notes, start) {
+function even(b) {
   var win = Math.round(0.03 * RATE), m = Math.ceil(b.length / win), lev = new Float32Array(m), i, k; for (k = 0; k < m; k++) { var s = 0, e = Math.min(b.length, (k + 1) * win); for (i = k * win; i < e; i++) s += b[i] * b[i]; lev[k] = Math.sqrt(s / win); }
   var smooth = new Float32Array(m), v = 0; for (k = 0; k < m; k++) { v = lev[k] > v ? lev[k] * 0.5 + v * 0.5 : v * 0.95 + lev[k] * 0.05; smooth[k] = v; }
   var gain = function (k) { var l = smooth[Math.max(0, Math.min(m - 1, k))]; return l < 0.004 ? 1.6 : Math.min(4, Math.pow(0.17 / l, 0.72)); };
   for (i = 0; i < b.length; i++) { var x = i / win, j = Math.floor(x), fr = x - j; b[i] = Math.tanh(b[i] * (gain(j) * (1 - fr) + gain(j + 1) * fr) * 1.1); }
 }
-return { RATE: RATE, SINGERS: SINGERS, BY: BY, sing: sing, plan: plan, conLen: conLen };
+return { RATE: RATE, SINGERS: SINGERS, BY: BY, sing: sing, plan: plan, conLen: conLen, even: even };
 })();
 if (typeof module !== "undefined") module.exports = SSV;

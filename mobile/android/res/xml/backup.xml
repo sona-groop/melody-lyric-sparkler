@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0-or-later. The key for the AI stays out of backups. -->
+<!-- Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0-or-later. The key for the AI and your recordings stay out of backups. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="ai.xml" />
+    <exclude domain="root" path="app_webview/Default/IndexedDB" />
 </full-backup-content>

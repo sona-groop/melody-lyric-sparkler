@@ -15,7 +15,7 @@ const HERE = GLib.path_get_dirname(System.programPath || System.programInvocatio
 const WWW = GLib.build_filenamev([HERE, "..", "www"]);
 const SILENT = !!GLib.getenv("BP_SILENT");   // tests: no speech, and every sound goes to a silent output
 function readText(path) { const [, bytes] = GLib.file_get_contents(path); return new TextDecoder().decode(bytes); }
-const { SST, CSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "tune.js", "ai.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SS })");
+const { SST, CSY, SSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "neural.js", "yourvoice.js", "tune.js", "ai.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SSY, SS })");
 
 // ---- Files
 // The app was called Song Spark before 1.2.0. Your songs and settings stay in that folder.
@@ -25,6 +25,10 @@ const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirec
 function loadSave() { try { return JSON.parse(readText(SAVE)); } catch (e) { return null; } }
 function writeSave(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(SAVE + ".new", JSON.stringify(v)); GLib.rename(SAVE + ".new", SAVE); } catch (e) { logError(e, "not saved"); } }
 // The key for the AI has a file of its own that only you can read. It is not in the save file.
+// Your own recordings, and the singer Chiaki, each in a folder of their own.
+const DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), "song-shaker"]), VOICES = GLib.build_filenamev([DATA_DIR, "recordings"]), CHIAKI = GLib.build_filenamev([DATA_DIR, "chiaki-1.8.3"]), PYTHON = GLib.getenv("SONG_SHAKER_PYTHON") || "python3";
+const voiceFile = id => GLib.build_filenamev([VOICES, id + ".wav"]);
+function cleanVoices(keep) { try { const d = Gio.File.new_for_path(VOICES), l = d.enumerate_children("standard::name", 0, null); let i; while ((i = l.next_file(null))) { const n = i.get_name(); if (/^v[0-9a-z]+\.wav$/.test(n) && keep.indexOf(n.slice(0, -4)) < 0) d.get_child(n).delete(null); } } catch (e) { /* there are none */ } }
 function writeKey(k) {
   const f = Gio.File.new_for_path(KEYFILE); if (!k) { try { f.delete(null); } catch (e) { /* there is none */ } return; } GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
   const s = f.replace(null, false, Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null); s.write_all(new TextEncoder().encode(k + "\n"), null); s.close(null); GLib.chmod(KEYFILE, 0o600);
@@ -93,7 +97,7 @@ class Sounds {
     l.watch = bus.connect("message", (_b, m) => {
       if (l.gone) return;
       if (m.type === Gst.MessageType.ASYNC_DONE && !l.going) { l.going = true; if (from > 0.05) pb.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, Math.floor(from * Gst.SECOND)); pb.set_state(Gst.State.PLAYING); }
-      else if (m.type === Gst.MessageType.EOS || m.type === Gst.MessageType.ERROR) { this.stop(); this.win.run(SS.act(this.win.G, "ended")); }
+      else if (m.type === Gst.MessageType.EOS || m.type === Gst.MessageType.ERROR) { if (this.win.taking) { this.win.finish(true); return; } this.stop(); this.win.run(SS.act(this.win.G, "ended")); }
     });
     pb.set_state(Gst.State.PAUSED);
   }
@@ -103,13 +107,51 @@ class Sounds {
   close() { this.stop(); for (const pb of [...this.shots]) this.halt(pb); try { const d = Gio.File.new_for_path(CACHE_DIR), list = d.enumerate_children("standard::name", 0, null); let i; while ((i = list.next_file(null))) d.get_child(i.get_name()).delete(null); d.delete(null); } catch (e) { /* nothing there */ } }
 }
 
+// ---- The microphone. It is only on between start and stop. What it hears goes to a file in the cache folder first.
+class Mic {
+  constructor() { this.path = GLib.build_filenamev([CACHE_DIR, "mic.raw"]); }
+  // Gives back false when there is no microphone.
+  start() {
+    this.stop(); const test = GLib.getenv("BP_MIC"); if (Gst === null || (SILENT && !test)) return false;
+    // The tests have a sound file in place of a microphone.
+    const src = test ? `filesrc location="${test}" ! wavparse ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=1 ! identity sync=true` : (Gst.ElementFactory.find("pulsesrc") ? "pulsesrc buffer-time=100000 latency-time=10000" : "autoaudiosrc") + " ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=1";
+    try { GLib.file_set_contents(this.path, ""); GLib.chmod(this.path, 0o600); this.pipe = Gst.parse_launch(src + ` ! filesink buffer-mode=2 sync=false append=true location="${this.path}"`); if (this.pipe.set_state(Gst.State.PLAYING) === Gst.StateChangeReturn.FAILURE) throw new Error("no microphone"); this.file = Gio.File.new_for_path(this.path).read(null); this.odd = null; this.all = []; this.n = 0; return true; } catch (e) { logError(e, "microphone"); this.stop(); return false; }
+  }
+  // What came since the last time, as numbers.
+  more() {
+    if (!this.file) return new Float32Array(0); const got = []; for (;;) { const b = this.file.read_bytes(1 << 18, null).get_data(); if (!b || !b.length) break; got.push(b); if (b.length < 1 << 18) break; }
+    let len = got.reduce((a, b) => a + b.length, this.odd === null ? 0 : 1); const all = new Uint8Array(len + (len & 1)); let at = 0; if (this.odd !== null) all[at++] = this.odd; for (const b of got) { all.set(b, at); at += b.length; } this.odd = len & 1 ? all[len - 1] : null; len -= len & 1;
+    const v = new Int16Array(all.buffer, 0, len >> 1), x = new Float32Array(v.length); for (let i = 0; i < v.length; i++) x[i] = v[i] / 32768; if (x.length) { this.all.push(x); this.n += x.length; } return x;
+  }
+  sound(from) { const x = new Float32Array(this.n); let at = 0; for (const b of this.all) { x.set(b, at); at += b.length; } return x.subarray(Math.min(x.length, from || 0)); }
+  broken() { const m = this.pipe && this.pipe.get_bus().pop_filtered(Gst.MessageType.ERROR); return !!m; }
+  stop() { if (this.pipe) this.pipe.set_state(Gst.State.NULL); this.pipe = null; if (this.file) { try { this.file.close(null); } catch (e) { /* closed */ } this.file = null; try { Gio.File.new_for_path(this.path).delete(null); } catch (e) { /* gone */ } } }
+}
+
+// ---- Chiaki: a helper runs her models, only while she sings.
+class Singer {
+  static ready() { return GLib.file_test(GLib.build_filenamev([CHIAKI, "terms.txt"]), GLib.FileTest.EXISTS); }
+  open() { if (this.proc) return; this.proc = Gio.Subprocess.new([PYTHON, GLib.build_filenamev([HERE, "singer_helper.py"]), "run", CHIAKI], Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE); this.put = this.proc.get_stdin_pipe(); this.out = new Gio.DataInputStream({ base_stream: this.proc.get_stdout_pipe(), buffer_size: 1 << 20 }); }
+  // One question at a time; the song asks for the next one when the answer is there.
+  run(m, f, k) {
+    this.open(); const pack = v => v[2] instanceof Float32Array ? [v[0], v[1], GLib.base64_encode(new Uint8Array(v[2].buffer, v[2].byteOffset, v[2].byteLength))] : v, q = { m, f: {}, k: k || {} }; for (const n in f) q.f[n] = pack(f[n]);
+    return new Promise((res, rej) => {
+      const bad = e => { this.close(); rej(e); };
+      const put = b => this.put.write_bytes_async(b, GLib.PRIORITY_DEFAULT, null, (s, r) => { try { const n = s.write_bytes_finish(r), all = b.get_size(); if (n < all) put(GLib.Bytes.new_from_bytes(b, n, all - n)); } catch (e) { bad(e); } });
+      put(new GLib.Bytes(new TextEncoder().encode(JSON.stringify(q) + "\n")));
+      this.out.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, r) => { try { const [l] = s.read_line_finish_utf8(r), o = l && JSON.parse(l); if (!o) throw new Error("Chiaki cannot sing"); for (const n in o) { const b = GLib.base64_decode(o[n]); o[n] = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } res(o); } catch (e) { bad(e); } });
+    });
+  }
+  close() { if (this.proc) this.proc.force_exit(); this.proc = null; }
+}
+
 // ---- The window
 const KEYS = { Up: "up", Down: "down", Left: "left", Right: "right", KP_Up: "up", KP_Down: "down", KP_Left: "left", KP_Right: "right", space: "space", Return: "enter", KP_Enter: "enter", Escape: "escape", Home: "home", End: "end", Delete: "delete", BackSpace: "backspace", Page_Up: "pageup", Page_Down: "pagedown", F1: "f1", F2: "f2", F3: "f3", F4: "f4", comma: ",", period: "." };
 class Win {
   constructor(app) {
     this.reader = !SILENT && screenReaderRunning();
-    this.G = SS.newApp(loadSave(), { name: "linux", canQuit: true, local: true, hasKey: GLib.file_test(KEYFILE, GLib.FileTest.EXISTS), position: () => this.sounds.position(), saveTo: "The file goes in " + MUSIC_DIR + "." });
-    this.speaker = new Speaker(); this.sounds = new Sounds(this); this.nodes = []; this.zones = {}; this.shape = ""; this.shownPv = 0; this.spoken = [];
+    this.G = SS.newApp(loadSave(), { name: "linux", canQuit: true, local: true, mic: Gst !== null, neural: true, chiaki: Singer.ready() ? "ready" : "none", hasKey: GLib.file_test(KEYFILE, GLib.FileTest.EXISTS), position: () => this.sounds.position(), saveTo: "The file goes in " + MUSIC_DIR + "." });
+    this.speaker = new Speaker(); this.sounds = new Sounds(this); this.mic = new Mic(); this.singer = new Singer(); this.nodes = []; this.zones = {}; this.shape = ""; this.shownPv = 0; this.spoken = [];
     this.win = new Gtk.ApplicationWindow({ application: app, title: SS.NAME, default_width: 980, default_height: 860 });
     this.css = new Gtk.CssProvider(); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), this.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
     const outer = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL }); this.holder = new Gtk.Stack({ vexpand: true });
@@ -144,7 +186,12 @@ class Win {
       if (e.stop) this.sounds.stop();
       if (e.play) this.sounds.play(e.play.from);
       if (e.once) this.sounds.once(SST.render(e.once));
-      if (e.unmake) this.job = null;
+      if (e.unmake) { this.job = null; this.singer.close(); }
+      if (e.recs) cleanVoices(e.recs);
+      if (e.unrec) this.finish(e.unrec === "keep");
+      if (e.rec) this.record(e.rec);
+      if (e.hearrec) { const x = this.take(e.hearrec); if (x) this.sounds.once({ l: x, r: x }); }
+      if (e.chiaki) this.getChiaki(e.chiaki);
       if (e.key !== undefined) { try { writeKey(e.key); } catch (err) { logError(err, "key"); GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { this.run(SS.act(G, "ai:lost")); return false; }); } }
       if (e.unai) this.stopAI();
       if (e.ai) this.askAI(e.ai);
@@ -161,13 +208,52 @@ class Win {
   }
   // The song is made a little at a time, so the window and the screen reader go on working.
   makeSong(plan) {
-    const job = this.job = SST.job(plan); let shown = 0;
-    GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 5, () => {
-      if (this.closed || this.job !== job) return false; let ok = false;
-      try { const t = GLib.get_monotonic_time(); while (!ok && GLib.get_monotonic_time() - t < 30000) ok = job.step(); if (ok) this.sounds.keep(job.sound); } catch (e) { logError(e, "making"); this.job = null; this.run(SS.act(this.G, "made", false)); return false; }
-      if (ok) { this.job = null; this.run(SS.act(this.G, "made", true)); return false; }
-      const pct = Math.floor(job.done() * 10) * 10; if (pct !== shown) { shown = pct; this.run(SS.act(this.G, "progress", pct)); } return true;
-    });
+    const me = this.job = {}; let shown = 0; const going = () => !this.closed && this.job === me, bad = e => { if (!going()) return; logError(e, "making"); this.job = null; this.singer.close(); this.run(SS.act(this.G, "made", false)); }, rest = () => new Promise(r => GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 4, () => { r(); return false; }));
+    const kind = plan.guide ? null : (SST.who(plan.singer) || {}).kind, share = kind === "neural" ? 0.9 : kind ? 0.5 : 0, tell = part => { const pct = Math.floor(part * 10) * 10; if (pct !== shown && going()) { shown = pct; this.run(SS.act(this.G, "progress", pct)); } };
+    const env = this.env = this.env || {}; Object.assign(env, { going, rest, progress: p => tell(p * share), take: id => Promise.resolve(this.take(id)), run: Singer.ready() && kind ? (m, f, k) => this.singer.run(m, f, k) : null });
+    rest().then(() => SST.voices(plan, env)).then(ok => {
+      this.singer.close(); if (!ok || !going()) return; const job = SST.job(plan);
+      GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 5, () => {
+        if (!going()) return false; let ok = false;
+        try { const t = GLib.get_monotonic_time(); while (!ok && GLib.get_monotonic_time() - t < 30000) ok = job.step(); if (ok) this.sounds.keep(job.sound); } catch (e) { bad(e); return false; }
+        if (ok) { this.job = null; this.run(SS.act(this.G, "made", true)); return false; } tell(share + job.done() * (1 - share)); return true;
+      });
+    }).catch(bad);
+  }
+  // ---- Recording. A line: the app says it, a beep, you read, and silence ends it. A song: the band plays, and you sing.
+  take(id) { try { return SSY.unpack(GLib.file_get_contents(voiceFile(id))[1]); } catch (e) { return null; } }
+  record(q) {
+    this.finish(null); const T = this.taking = { id: q.id, song: q.mode === "song", at: [], from: 0, ear: SSY.ear(), started: 0 }, here = () => !this.closed && this.taking === T, m = this.mode();
+    const go = () => {
+      if (!here()) return; if (!this.mic.start()) { this.answer(T, { why: "mic" }); return; } const t0 = GLib.get_monotonic_time();
+      T.tick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+        if (!here()) return false; const x = this.mic.more(), late = (GLib.get_monotonic_time() - t0) / 1e6; if (this.mic.broken() || (!this.mic.n && late > 5)) { T.tick = 0; this.answer(T, { why: "mic" }); return false; } if (!this.mic.n) return true;
+        // The microphone is on. Now the beep, or the band.
+        if (!T.started) { T.started = 1; if (T.song) this.sounds.play(0); else { this.sounds.ui("on"); T.from = this.mic.n + 48000 * 0.35; } return true; }
+        if (T.song) { const p = this.sounds.cur && this.sounds.cur.going ? this.sounds.position() : 0; if (p > 0.3) T.at.push(this.mic.n / 48000 - p); else if (!this.sounds.ok && late > 3) { T.tick = 0; this.answer(T, { why: "mic" }); return false; } return true; }
+        if (this.mic.n > T.from) { const r = T.ear.feed(this.mic.n - x.length >= T.from ? x : x.subarray(x.length - Math.round(this.mic.n - T.from))); if (r) { T.tick = 0; if (r === "done") { this.sounds.ui("off"); this.finish(true); } else this.answer(T, { ok: false }); return false; } } return true;
+      });
+    };
+    if (!q.text) { go(); return; } this.status(q.text); this.spoken.push(q.text);
+    if (m === "off") { go(); return; } (m === "reader" ? this.speaker.reader(q.text, this.G.S.rate) : this.speaker.read(q.text, this.G.S.rate, 0)).then(() => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => { go(); return false; }));
+  }
+  // keep: true, the recording is finished; false or null, it is thrown away.
+  finish(keep) {
+    const T = this.taking; if (!T) return; if (!keep) { this.taking = null; if (T.tick) GLib.source_remove(T.tick); this.mic.stop(); this.speaker.stop(); return; }
+    this.mic.more(); const x = this.mic.sound(T.from), r = T.started ? SSY.check(x) : { ok: false }; T.at.sort((a, b) => a - b); r.at = T.at.length ? T.at[Math.floor(T.at.length * 0.9)] : 0;
+    if (r.ok) { try { GLib.mkdir_with_parents(VOICES, 0o700); GLib.file_set_contents(voiceFile(T.id), SSY.pack(x)); GLib.chmod(voiceFile(T.id), 0o600); } catch (e) { logError(e, "recording"); r.ok = false; } } this.answer(T, r);
+  }
+  answer(T, r) { this.taking = null; if (T.tick) GLib.source_remove(T.tick); this.mic.stop(); this.sounds.stop(); GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { if (!this.closed) this.run(SS.act(this.G, "rec", Object.assign(r, { id: T.id }))); return false; }); }
+  // ---- Chiaki comes to this computer, or goes.
+  getChiaki(what) {
+    if (this.getting) { this.getting.force_exit(); this.getting = null; }
+    if (what !== "get") { this.singer.close(); try { const wipe = f => { if (f.query_file_type(Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null) === Gio.FileType.DIRECTORY) { const l = f.enumerate_children("standard::name", Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null); let i; while ((i = l.next_file(null))) wipe(f.get_child(i.get_name())); } f.delete(null); }; for (const d of [CHIAKI + ".new"].concat(what === "drop" ? [CHIAKI] : [])) if (GLib.file_test(d, GLib.FileTest.EXISTS)) wipe(Gio.File.new_for_path(d)); } catch (e) { logError(e, "Chiaki"); } return; }
+    const say = (a, v) => { if (!this.closed && this.getting === p) this.run(SS.act(this.G, "chiaki:" + a, v)); }; let p = null, over = false;
+    try { GLib.mkdir_with_parents(DATA_DIR, 0o700); p = this.getting = Gio.Subprocess.new([PYTHON, GLib.build_filenamev([HERE, "singer_helper.py"]), "get", CHIAKI], Gio.SubprocessFlags.STDOUT_PIPE); } catch (e) { logError(e, "Chiaki"); GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { this.run(SS.act(this.G, "chiaki:bad", "runner")); return false; }); return; }
+    const out = new Gio.DataInputStream({ base_stream: p.get_stdout_pipe() }), next = () => out.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, r) => {
+      let l = null; try { [l] = s.read_line_finish_utf8(r); } catch (e) { l = null; } if (l === null) { if (!over) say("bad", "offline"); if (this.getting === p) this.getting = null; return; }
+      const w = l.split(" "); if (w[0] === "PCT") say("pct", +w[1]); else if (w[0] === "READY") { over = true; say("ready"); } else if (w[0] === "BAD") { over = true; say("bad", w[1]); } next();
+    }); next();
   }
   // The AI helper: a small program takes the request there, so the window and the screen reader go on working.
   askAI(q) {
@@ -289,7 +375,7 @@ class Win {
     if (!cell && /^(enter|space)$/.test(k)) return false;   // these press the button
     const evs = SS.key(this.G, k, cell ? cell.zone : null); if (!evs) return false; this.run(evs); return true;
   }
-  quit() { if (this.closed) return; this.closed = true; this.stopAI(); if (this.beat) GLib.source_remove(this.beat); if (this.ducked) GLib.source_remove(this.ducked); this.sounds.close(); this.speaker.close(); writeSave(this.G.store); this.win.destroy(); }
+  quit() { if (this.closed) return; this.closed = true; this.stopAI(); this.finish(false); this.singer.close(); if (this.getting) { this.getting.force_exit(); this.getChiaki("stop"); } cleanVoices(SS.recs(this.G)); if (this.beat) GLib.source_remove(this.beat); if (this.ducked) GLib.source_remove(this.ducked); this.sounds.close(); this.speaker.close(); writeSave(this.G.store); this.win.destroy(); }
 }
 
 // A check for tests: makes lyrics, changes them, makes the song, plays and saves it, through the window's own buttons and keys.
@@ -306,10 +392,27 @@ async function selfTest(w) {
   click(/^S\. Save/); for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); await pause(400); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } const names = []; { const e = Gio.File.new_for_path(MUSIC_DIR).enumerate_children("standard::name,standard::size", 0, null); let i; while ((i = e.next_file(null))) names.push([i.get_name(), i.get_size()]); } must(names.length === 3 && names.some(x => /\.wav$/.test(x[0]) && x[1] > 1e7), "real files: " + names); await shot("k8-save");
   w.press("escape"); w.press("escape"); must(w.shownId === "home", "home: " + w.shownId); click(/^2\./); const area = w.nodes.find(n => n.area).area; area.get_buffer().set_text("Carol and Josh went down to the sea\nThey sang to the fish and the fish sang to me\n\nSing it again\nUnder the rain\n\nThe boat was too small and the waves were too tall\nBut nobody minded the water at all\n\nSing it again\nUnder the rain", -1); await shot("k9-write"); click(/^Use these words/); must(SS.song(G).parts.map(p => p.t).join() === "verse,chorus,verse,chorus", "finds the chorus"); must(SS.song(G).title === "Sing it again", "its name");
   for (const a of ["all", "mine", "settings", "help"]) { w.act("page:" + a); await shot("k10-" + a); } w.act("page:settings"); w.act("set:contrast", true); w.act("set:large", true); await shot("k11-contrast"); w.act("page:music"); click(/^P\. Make/); await pause(30); if (G.making) { click(/^Stop/); must(!G.making && w.shownId === "music", "stopped"); await pause(200); must(!G.ready, "nothing is made"); }
+  await voiceTest(w, { must, pause, shot, label, click, made });
   if (GLib.getenv("BP_AI_URL")) await aiTest(w, { must, pause, shot, label, text, click });
   must(JSON.parse(readText(SAVE)).songs.length === (GLib.getenv("BP_AI_URL") ? 5 : 2), "saved songs"); must(w.spoken.some(t => /^Verse 1/.test(t)), "the voice says the lines");
   print("SELFTEST OK 2 songs, made in " + secs.toFixed(1) + " seconds, " + w.spoken.length + " lines spoken"); w.quit();
 }
+// Your own voice, with a sound file in place of the microphone; and Chiaki, when BP_CHIAKI_URL says where she is.
+async function voiceTest(w, { must, pause, shot, label, click, made }) {
+  const G = w.G, mic = GLib.build_filenamev([CACHE_DIR, "test-mic.wav"]), said = re => w.spoken.slice(-8).some(t => re.test(t)), pick = (a, v) => { const v0 = SS.view(G), i = v0.items.findIndex(x => x.act === a); must(i >= 0, "choice " + a); w.nodes[i].f.set_active_id(String(v)); };
+  // Somebody who talks: the built-in man, on one low note.
+  const P0 = SST.compose({ title: "", parts: [{ t: "verse", lines: ["Carol and Josh went down to the sea"] }] }, { style: "pop", singer: "man", seed: 1 }); P0.voc[0].notes.forEach((z, i) => { z.t = i * 0.5; z.d = 0.45; z.n = 45; }); P0.ev = []; P0.secs = 60 / P0.tempo * P0.voc[0].notes.length * 0.5 + 1.5; const b = SST.render(P0).l, x = new Float32Array(b.length + 48000 * 2.6); for (let i = 0; i < x.length; i++) x[i] = (Math.random() - 0.5) * 0.001; for (let i = 0; i < b.length; i++) x[i + 43200] += b[i] * 0.4;
+  GLib.setenv("BP_MIC", mic, true); GLib.file_set_contents(mic, SSY.pack(new Float32Array(48000 * 9))); if (!w.mic.start()) { must(!w.sounds.ok, "the microphone starts"); print("SELFTEST no sound here, so the recording is not tested"); return; } w.mic.stop(); w.act("page:music"); pick("m:singer", "meread"); click(/^P\./); must(w.shownId === "read" && said(/First read/), "read first: " + w.shownId); await shot("k20-read"); click(/^R\. Start/); must(w.shownId === "recording", "recording"); await shot("k21-recording"); w.press("escape"); must(!w.taking && !w.mic.pipe && w.shownId === "read", "stopped, and the microphone is off");
+  GLib.file_set_contents(mic, SSY.pack(x)); click(/^R\. Start/); for (let i = 0; i < 1800 && G.rec; i++) await pause(50); must(!G.rec && w.shownId === "read" && said(/^All \d+ lines are read/), "all lines are read: " + w.spoken.slice(-3)); must(!w.mic.pipe, "the microphone is off"); const ids = SS.recs(G); must(ids.length >= 5 && ids.every(i => GLib.file_test(voiceFile(i), GLib.FileTest.EXISTS)), "kept: " + ids); must(!GLib.file_test(w.mic.path, GLib.FileTest.EXISTS), "nothing is left of the first file"); await shot("k22-read"); w.act("me:hear"); must(w.sounds.note, "hear a line");
+  click(/^P\. Make/); await made(); must(w.shownId === "song" && G.playing && G.plan.lead.filter(Boolean).length >= 6, "your voice sings: " + w.shownId); w.act("play");
+  w.act("page:music"); pick("m:singer", "mesing"); click(/^R\. /); must(w.shownId === "sing", "the page to sing"); await shot("k23-sing"); click(/^R\. Start/); await made(); must(w.shownId === "recording" && G.rec.mode === "sing", "recording a song"); for (let i = 0; i < 100 && !(w.sounds.cur && w.sounds.position() > 3); i++) await pause(50); must(w.sounds.cur && w.mic.n > 48000, "the band plays while you sing"); await shot("k24-singing"); click(/^Stop, and keep/); must(!w.mic.pipe && !w.sounds.cur, "both stop"); await pause(100); await made(); const t = SS.song(G).voice.take; must(t && t.at > 0 && t.at < 1.5 && w.shownId === "song" && G.plan.take, "the song with your singing, began at " + (t && t.at)); w.act("play");
+  w.act("page:music"); pick("m:shift", 80); must(!SS.isReady(G), "a change is a new sound"); click(/^P\./); await made(); must(Math.abs(G.plan.rec.shift - 0.08) < 1e-9, "later"); w.act("play"); w.act("page:sing"); click(/^Take away/); must(!SS.recs(G).length, "taken away"); w.act("undo"); must(SS.recs(G).length > 1, "and back");
+  GLib.file_set_contents(mic, SSY.pack(new Float32Array(48000 * 10))); w.act("page:read"); w.act("me:one"); for (let i = 0; i < 800 && G.rec; i++) await pause(50); must(!G.rec && said(/I did not hear you/), "silence: " + w.spoken.slice(-2)); GLib.unlink(mic);
+  w.act("page:music"); pick("m:singer", "chiaki"); click(/^P\./); must(w.shownId === "chiaki", "get Chiaki first: " + w.shownId); await shot("k25-chiaki");
+  if (GLib.getenv("BP_CHIAKI_URL")) { click(/^Download/); await pause(300); must(G.plat.chiaki === "getting", "on her way"); w.act("chiaki:stop"); await pause(200); must(!GLib.file_test(CHIAKI + ".new", GLib.FileTest.EXISTS), "nothing is left"); click(/^Download/); for (let i = 0; i < 3000 && G.plat.chiaki === "getting"; i++) await pause(50); must(G.plat.chiaki === "ready" && Singer.ready(), "she is here: " + w.spoken.slice(-2)); w.act("page:music"); const t0 = GLib.get_monotonic_time(); let beats = 0; const beat = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => { beats++; return true; }); click(/^P\./); for (let i = 0; i < 6000 && G.making; i++) await pause(50); GLib.source_remove(beat); const s = (GLib.get_monotonic_time() - t0) / 1e6; must(w.shownId === "song" && G.plan.lead.length === G.plan.voc.length, "Chiaki sings: " + w.spoken.slice(-2)); must(beats > s * 8, "the window goes on working: " + beats + " in " + s); must(!w.singer.proc, "her helper is gone"); print("SELFTEST Chiaki sang " + G.plan.secs.toFixed(0) + " seconds in " + s.toFixed(0)); if (shotsDir()) { GLib.file_set_contents(GLib.build_filenamev([shotsDir(), "chiaki.wav"]), w.sounds.song); } w.act("play"); w.act("page:chiaki"); click(/^Take Chiaki/); must(!GLib.file_test(CHIAKI, GLib.FileTest.EXISTS), "gone"); w.act("page:music"); }
+  w.act("page:music"); pick("m:singer", "man");
+}
+const shotsDir = () => GLib.getenv("BP_SHOTS");
 // The AI helper, with a pretend AI on this computer (tests/fake_ai.py).
 async function aiTest(w, { must, pause, shot, label, text, click }) {
   const G = w.G, area = () => w.nodes.find(n => n.area).area.get_buffer(), said = re => w.spoken.slice(-6).some(t => re.test(t)), wait = async () => { for (let i = 0; i < 200 && G.asking; i++) await pause(50); must(!G.asking, "an answer in time"); await pause(60); };

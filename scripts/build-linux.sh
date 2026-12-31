@@ -83,6 +83,15 @@ if needs_packages; then
     $su $pm $pkgs || say "Could not install them by itself; the list below says what to install."
   fi
 fi
+# The singer Chiaki needs ONNX Runtime. The app gets that itself, but not for the newest Python of Fedora, which has a package of its own.
+if command -v dnf >/dev/null 2>&1 && ! python3 -c 'import onnxruntime' >/dev/null 2>&1 && ! python3 -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))' >/dev/null 2>&1; then
+  say "Installing python3-onnxruntime from your system's packages, for the singer Chiaki."
+  su=""
+  if [ "$(id -u)" != 0 ]; then
+    if { true </dev/tty; } 2>/dev/null; then say "This needs your password."; su=sudo; else su="sudo -n"; fi
+  fi
+  $su dnf install -y python3-onnxruntime python3-numpy || say "Could not install it. Song Shaker works without it, but Chiaki cannot sing."
+fi
 say "Checking what the app needs."
 command -v gjs >/dev/null || die "GJS is missing. On Debian or Ubuntu: sudo apt install gjs. On Fedora: sudo dnf install gjs. On Arch: sudo pacman -S gjs."
 missing=()
@@ -105,8 +114,8 @@ D=$DATA/song-shaker-program
 say "Installing into $D."
 rm -rf "$D.new"
 mkdir -p "$D.new/www" "$D.new/linux" "$BIN" "$DATA/applications" "$DATA/icons/hicolor/scalable/apps"
-cp "$SRC"/www/dict.js "$SRC"/www/words.js "$SRC"/www/lyrics.js "$SRC"/www/theory.js "$SRC"/www/synth.js "$SRC"/www/voice.js "$SRC"/www/tune.js "$SRC"/www/ai.js "$SRC"/www/song.js "$D.new/www/"
-cp "$SRC"/linux/main.js "$SRC"/linux/speak_helper.py "$SRC"/linux/app_voices.py "$SRC"/linux/ai_helper.py "$D.new/linux/"
+cp "$SRC"/www/dict.js "$SRC"/www/words.js "$SRC"/www/lyrics.js "$SRC"/www/theory.js "$SRC"/www/synth.js "$SRC"/www/voice.js "$SRC"/www/neural.js "$SRC"/www/yourvoice.js "$SRC"/www/tune.js "$SRC"/www/ai.js "$SRC"/www/song.js "$D.new/www/"
+cp "$SRC"/linux/main.js "$SRC"/linux/speak_helper.py "$SRC"/linux/app_voices.py "$SRC"/linux/ai_helper.py "$SRC"/linux/singer_helper.py "$D.new/linux/"
 cp "$SRC/LICENSE" "$D.new/"
 rm -rf "$D"; mv "$D.new" "$D"
 cat > "$BIN/$APP" <<SH
