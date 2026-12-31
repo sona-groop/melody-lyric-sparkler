@@ -3,7 +3,7 @@
 // the tunes and the sounds are shared with Linux; this file shows the pages, plays, speaks, copies and saves.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
-const $ = id => document.getElementById(id), KEY = "song-spark";   // the name of the app before 1.2.0; the songs are kept under it
+const $ = id => document.getElementById(id);   // store.js read the songs, and then it started this file
 // ---- The host: Windows (Electron), Android, or nothing (a web page)
 const host = (() => {
   if (window.AppHost) return window.AppHost;
@@ -16,15 +16,15 @@ const host = (() => {
   return { platform: "web", screenReader: () => true, call: () => Promise.reject(new Error("not here")) };
 })();
 const WINDOWS = host.platform === "windows", ANDROID = host.platform === "android", TEST = !!host.test;
-let stored = null; try { stored = JSON.parse(localStorage.getItem(KEY)); } catch (e) { stored = null; }
 const player = { cur: null, note: null, sound: null, buf: null, job: null };
 const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Melody Lyric Sparkler." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
 // The key for the AI is kept apart from the songs: by Windows or Android, or on a web page in this browser.
 const KEYNAME = "song-spark-ai-key"; plat.local = WINDOWS;
 plat.mic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.indexedDB); plat.neural = WINDOWS && !!host.chiaki && host.chiaki !== "never"; plat.chiaki = host.chiaki === "ready" ? "ready" : "none";
 plat.hasKey = WINDOWS ? !!host.hasKey : ANDROID ? !!(window.AppNative.hasKey && window.AppNative.hasKey()) : (() => { try { return !!localStorage.getItem(KEYNAME); } catch (e) { return false; } })();
-const G = SS.newApp(stored, plat);
-function persist() { G.dirty = false; try { localStorage.setItem(KEY, JSON.stringify(G.store)); } catch (e) { console.log("not saved: " + e); } }
+const G = SS.newApp(STORE.first, plat); STORE.first = null;
+function persist() { G.dirty = false; STORE.save(G.store); }
+STORE.onbad = () => { STORE.onbad = null; setTimeout(() => run(SS.act(G, "store:bad")), 0); };
 
 // ---- Sound
 let ac = null; const uiBuf = {};
@@ -142,7 +142,7 @@ function run(evs, fromRow) {
     if (e.volume && player.cur) player.cur.s.gainNode.gain.value = vol();
     if (e.clip) (WINDOWS || ANDROID ? host.call("clipWrite", { text: e.clip }) : navigator.clipboard ? navigator.clipboard.writeText(e.clip) : Promise.reject()).catch(() => {});
     if (e.save) setTimeout(() => saveFile(e), 60);
-    if (e.quit) { persist(); host.call("quit", {}).catch(() => {}); }
+    if (e.quit) { persist(); Promise.resolve(STORE.busy).then(() => host.call("quit", {})).catch(() => {}); }
   }
   if (G.dirty) persist();
   document.body.classList.toggle("contrast", !!G.S.contrast); document.body.classList.toggle("big", !!G.S.large);
@@ -264,6 +264,12 @@ async function voiceTest({ wait, must, shot, click, label, made }) {
   act("page:music"); if (plat.neural) { pick("m:singer", "chiaki"); click(/^P\./); must(shownId === "chiaki", "get Chiaki first: " + shownId); await shot("s24-chiaki"); if (host.testChiaki) { click(/^Download/); await wait(200); act("chiaki:stop"); await wait(300); click(/^Download/); for (let i = 0; i < 2400 && plat.chiaki === "getting"; i++) await wait(50); must(plat.chiaki === "ready", "she is here: " + status()); act("page:music"); const t0 = performance.now(); let beats = 0; const beat = setInterval(() => beats++, 20); click(/^P\./); for (let i = 0; i < 6000 && G.making; i++) await wait(50); clearInterval(beat); const s = (performance.now() - t0) / 1000; must(shownId === "song" && G.plan.lead.length === G.plan.voc.length, "Chiaki sings: " + status()); must(beats > s * 5, "the window goes on working: " + beats + " in " + s); console.warn("Chiaki sang " + G.plan.secs.toFixed(0) + " seconds in " + s.toFixed(0)); act("play"); act("page:chiaki"); click(/^Take Chiaki/); act("page:music"); } }
   pick("m:singer", "man"); function press2(key) { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }
 }
+// Many more songs than the small place can hold, and finding one of them.
+async function manyTest({ wait, must, shot, click, label }) {
+  const had = G.songs.length, one = JSON.stringify(G.songs[0]); for (let i = 0; i < 8000; i++) { const s = JSON.parse(one); s.title = "Many " + i; G.songs.push(s); } act("page:mine"); act("o:double"); const n = G.songs.length; must(n === had + 8001, "songs: " + n); await STORE.busy; must(!localStorage.getItem(STORE.KEY), "too many for the small place"); const back = await STORE.load(); must(back.songs.length === n && !STORE.lost, "all songs come back: " + back.songs.length); must(SS.newApp(back, plat).songs.length === n, "and are in the app");
+  const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); must(cells("mine").length <= 50, "50 at a time"); press("Home"); for (let i = 0; i < 50; i++) press("ArrowDown"); must(G.mine === 50 && / 51 of /.test(label()), "over the edge: " + label()); await shot("s30-many"); $("i" + SS.view(G).items.findIndex(x => x.id === "find")).value = "many 7777"; click(/^Find/); must(/^Many 7777/.test(label()) && cells("mine").length === 1, "found: " + label()); await shot("s31-found"); click(/^Show all/);
+  G.songs.splice(had); G.cur = 0; G.mine = 0; act("page:mine"); act("o:open"); await STORE.busy; must(JSON.parse(localStorage.getItem(STORE.KEY)).songs.length === had && (await STORE.load()).songs.length === had, "small again");
+}
 // The AI helper, with a pretend AI on this computer (tests/fake_ai.py).
 async function aiTest({ wait, must, shot, click, label, text }) {
   const box = id => document.querySelector('[data-entry="' + id + '"]'), done = async () => { for (let i = 0; i < 200 && G.asking; i++) await wait(50); must(!G.asking, "an answer in time"); await wait(60); }, status = () => $("status").textContent, pick = v => { const s = document.querySelector("select"); s.value = v; s.dispatchEvent(new Event("change")); };
@@ -286,6 +292,6 @@ window.appSelfTest = async () => {
   await wait(700); const p = position(); must(p > 0.3 && p < 3, "time goes on: " + p); press("."); must(position() > p + 9, "10 seconds on: " + position()); await wait(300); must(document.querySelector(".now"), "marked"); act("play"); must(!player.cur && G.pos > 9, "stops"); act("play"); await wait(200); must(position() > 9, "goes on from there"); cells("parts")[2].click(); await wait(100); must(Math.abs(position() - SST.secOf(G.plan, G.plan.parts[2].at)) < 1.5, "from a part"); await shot("s7-song"); playSong(G.plan.secs - 0.6); for (let i = 0; i < 60 && G.playing; i++) await wait(50); must(!G.playing, "the end is noticed");
   click(/^S\. Save/); if (WINDOWS) for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); for (let i = 0; i < 60 && !G.saved; i++) await wait(50); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } await shot("s8-save");
   act("page:write"); box("words").value = "Carol and Josh went down to the sea\nThey sang to the fish and the fish sang to me\n\nSing it again\nUnder the rain\n\nThe boat was too small and the waves were too tall\nBut nobody minded the water at all\n\nSing it again\nUnder the rain"; await shot("s9-write"); click(/^Use these words/); must(SS.song(G).parts.map(q => q.t).join() === "verse,chorus,verse,chorus" && SS.song(G).title === "Sing it again", "finds the chorus");
-  for (const a of ["all", "mine", "settings", "help"]) { act("page:" + a); await shot("s10-" + a); } act("set:contrast", true); act("set:large", true); act("page:lyrics"); await shot("s11-contrast"); act("page:lyrics"); await voiceTest({ wait, must, shot, click, label, made }); if (host.testAI) await aiTest({ wait, must, shot, click, label, text }); must(JSON.parse(localStorage.getItem(KEY)).songs.length === (host.testAI ? 5 : 2), "saved songs"); return "OK 2 songs, made in " + secs.toFixed(1) + " seconds";
+  for (const a of ["all", "mine", "settings", "help"]) { act("page:" + a); await shot("s10-" + a); } act("set:contrast", true); act("set:large", true); act("page:lyrics"); await shot("s11-contrast"); act("page:lyrics"); await voiceTest({ wait, must, shot, click, label, made }); if (host.testAI) await aiTest({ wait, must, shot, click, label, text }); must(JSON.parse(localStorage.getItem(STORE.KEY)).songs.length === (host.testAI ? 5 : 2), "saved songs"); await STORE.busy; must((await STORE.load()).songs.length === (host.testAI ? 5 : 2) && !STORE.lost, "and in the large place"); await manyTest({ wait, must, shot, click, label }); return "OK 2 songs, made in " + secs.toFixed(1) + " seconds";
 };
-run(SS.start(G)); if (!shownId) render();
+run(SS.start(G)); if (!shownId) render(); if (STORE.lost) run(SS.act(G, "store:lost")); if (window.appLateWord) window.appLate(...window.appLateWord);

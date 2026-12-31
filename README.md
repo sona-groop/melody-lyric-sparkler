@@ -43,6 +43,12 @@ Read what an AI wrote before you share it. It can make mistakes, or write a line
 - **Another tune** gives the same words new music. Choose the speed, the key, and how loud the band is.
 - **Save** the song as a WAV sound file, as MIDI with the words for other music programs, or the lyrics as text.
 
+## As many songs as you like
+
+There is no limit to the number of songs, only the room on your device. Ten thousand songs take about 12 megabytes. The list
+shows 50 at a time and goes on by itself, and a box finds a song by a word from its name or its lyrics. On Android, a very
+large collection, of a few thousand songs, does not fit in the phone's own backup.
+
 ## Who sings
 
 - **Five built-in singers**: a woman, a high woman's voice, a man, a deep man's voice, and a soft voice, with more voices in

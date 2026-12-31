@@ -67,7 +67,7 @@ app.whenReady().then(() => {
   if (TEST) win.webContents.on("console-message", e => { if ((e.level === "error" || e.level === "warning") && !/ScriptProcessorNode/.test(e.message)) console.log("SELFTEST console: " + e.message); });
   win.loadFile(path.join(__dirname, "www", "index.html"));
   if (TEST && process.env.BP_SELFTEST) win.webContents.on("did-finish-load", () => {
-    win.webContents.executeJavaScript("window.appSelfTest()", true).then(r => { console.log("SELFTEST " + r); app.quit(); }, e => { console.log("SELFTEST FAILED " + e); app.exit(1); });
+    win.webContents.executeJavaScript("new Promise((ok, no) => { const t = () => window.appSelfTest ? window.appSelfTest().then(ok, no) : setTimeout(t, 50); t(); })", true).then(r => { console.log("SELFTEST " + r); app.quit(); }, e => { console.log("SELFTEST FAILED " + e); app.exit(1); });
   });
 });
 app.on("window-all-closed", () => { chiaki.stop(); chiaki.close(); app.quit(); });
