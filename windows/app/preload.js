@@ -6,5 +6,7 @@ contextBridge.exposeInMainWorld("AppHost", {
   platform: "windows",
   call: (method, args) => ipcRenderer.invoke("host", method, args),
   screenReader: () => ipcRenderer.sendSync("reader"),
+  hasKey: ipcRenderer.sendSync("hasKey"),
+  testAI: ipcRenderer.sendSync("testAI"),
   test: ipcRenderer.sendSync("test")
 });

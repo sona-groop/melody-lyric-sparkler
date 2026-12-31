@@ -19,6 +19,9 @@ const WINDOWS = host.platform === "windows", ANDROID = host.platform === "androi
 let stored = null; try { stored = JSON.parse(localStorage.getItem(KEY)); } catch (e) { stored = null; }
 const player = { cur: null, note: null, sound: null, buf: null, job: null };
 const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Song Spark." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
+// The key for the AI is kept apart from the songs: by Windows or Android, or on a web page in this browser.
+const KEYNAME = "song-spark-ai-key"; plat.local = WINDOWS;
+plat.hasKey = WINDOWS ? !!host.hasKey : ANDROID ? !!(window.AppNative.hasKey && window.AppNative.hasKey()) : (() => { try { return !!localStorage.getItem(KEYNAME); } catch (e) { return false; } })();
 const G = SS.newApp(stored, plat);
 function persist() { G.dirty = false; try { localStorage.setItem(KEY, JSON.stringify(G.store)); } catch (e) { console.log("not saved: " + e); } }
 
@@ -48,6 +51,19 @@ function makeSong(plan) {
   };
   setTimeout(on, 20);
 }
+// The AI helper. Windows and Android take the request there; a web page asks Claude itself.
+let asking = null;
+function keepKey(k) { if (WINDOWS || ANDROID) { host.call("keyKeep", { key: k }).catch(() => run(SS.act(G, "ai:lost"))); return; } try { if (k) localStorage.setItem(KEYNAME, k); else localStorage.removeItem(KEYNAME); } catch (e) { setTimeout(() => run(SS.act(G, "ai:lost")), 0); } }
+function stopAI(over) { const a = asking; asking = null; if (!a) return; clearInterval(a.tick); if (over) return; if (a.ctl) a.ctl.abort(); else host.call("aiStop", {}).catch(() => {}); }
+async function webAI(q, ctl) {
+  let key = null; try { key = localStorage.getItem(KEYNAME); } catch (e) { key = null; } if (q.to !== "claude") return { error: "offline" }; if (!key) return { error: "nokey" }; let slow = false; const t = setTimeout(() => { slow = true; ctl.abort(); }, q.secs * 1000);
+  const head = { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2026-10-21", "anthropic-dangerous-direct-browser-access": "true" }; if (q.beta) head["anthropic-beta"] = q.beta;
+  try { const r = await fetch("https://api.anthropic.com" + q.path, { method: q.method, headers: head, body: q.body ? JSON.stringify(q.body) : undefined, signal: ctl.signal, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" }); return { status: r.status, text: await r.text() }; } catch (e) { return { error: slow ? "slow" : "offline" }; } finally { clearTimeout(t); }
+}
+function askAI(q) {
+  stopAI(); const web = !(WINDOWS || ANDROID), me = asking = { ctl: web ? new AbortController() : null, tick: setInterval(() => run(SS.act(G, "ai:still")), q.secs > 1000 ? 60000 : 15000) };
+  (web ? webAI(q, me.ctl) : host.call("ai", q)).catch(() => ({ error: "offline" })).then(r => { if (asking !== me) return; stopAI(true); run(SS.act(G, "ai:got", Object.assign({}, r, { id: q.id }))); });
+}
 let duckTimer = 0;
 function duck(text) { if (!G.S.duck || !player.cur || mode() === "off") return; const g = player.cur.s.gainNode.gain; g.setTargetAtTime(vol() * 0.3, ac.currentTime, 0.05); clearTimeout(duckTimer); duckTimer = setTimeout(() => { if (player.cur) player.cur.s.gainNode.gain.setTargetAtTime(vol(), ac.currentTime, 0.15); }, Math.min(6000, 600 + text.split(/\s+/).length * 330)); }
 
@@ -73,6 +89,9 @@ function run(evs, fromRow) {
     if (e.play) playSong(e.play.from);
     if (e.once) once(SST.render(e.once));
     if (e.unmake) player.job = null;
+    if (e.key !== undefined) keepKey(e.key);
+    if (e.unai) stopAI();
+    if (e.ai) askAI(e.ai);
     if (e.make) makeSong(e.make);
     if (e.volume && player.cur) player.cur.s.gainNode.gain.value = vol();
     if (e.clip) (WINDOWS || ANDROID ? host.call("clipWrite", { text: e.clip }) : navigator.clipboard ? navigator.clipboard.writeText(e.clip) : Promise.reject()).catch(() => {});
@@ -137,8 +156,8 @@ function make(it, i) {
   else if (it.t === "text") n = el("p", { tabindex: "0" });
   else if (it.t === "check") { const c = el("input", { type: "checkbox", id: "i" + i }); c.addEventListener("change", () => act(it.act, c.checked)); n = el("div", { cls: "check" }, [c, el("label", { for: "i" + i, text: it.label })]); }
   else if (it.t === "choose") { const s = el("select", { id: "i" + i }); s.addEventListener("change", () => act(it.act, s.value)); n = el("div", { cls: "entry" }, [el("label", { for: "i" + i, text: it.label }), s]); }
-  else if (it.t === "entry") { const e = el("input", { id: "i" + i, type: "text", autocomplete: "off", autocapitalize: "sentences", maxlength: it.long ? "160" : "60", "data-entry": it.id }); e.addEventListener("keydown", ev => { if (ev.key === "Enter" && it.submit) { ev.preventDefault(); act(it.submit); } }); n = el("div", { cls: "entry" }, [el("label", { for: "i" + i, text: it.label }), e]); }
-  else if (it.t === "area") n = el("div", { cls: "entry" }, [el("label", { for: "i" + i, text: it.label }), el("textarea", { id: "i" + i, rows: "14", autocapitalize: "sentences", "data-entry": it.id })]);
+  else if (it.t === "entry") { const e = el("input", { id: "i" + i, type: it.secret ? "password" : "text", autocomplete: "off", autocapitalize: it.secret ? "none" : "sentences", maxlength: it.secret ? "300" : it.long ? "160" : "60", "data-entry": it.id }); e.addEventListener("keydown", ev => { if (ev.key === "Enter" && it.submit) { ev.preventDefault(); act(it.submit); } }); n = el("div", { cls: "entry" }, [el("label", { for: "i" + i, text: it.label }), e]); }
+  else if (it.t === "area") n = el("div", { cls: "entry" }, [el("label", { for: "i" + i, text: it.label }), el("textarea", { id: "i" + i, rows: it.small ? "5" : "14", autocapitalize: "sentences", "data-entry": it.id })]);
   else if (it.t === "zone") n = el("div", { role: "application", "data-zone": it.id, cls: "zone w" + it.wrap });
   else if (it.t === "row") { n = el("div", { role: "toolbar", "aria-label": it.label, cls: "row" }); it.items.forEach((b, k) => { const x = el("button", { type: "button", text: b.label, tabindex: k ? "-1" : "0", "data-act": b.act }); x.addEventListener("click", () => { [...n.children].forEach(o => { o.tabIndex = o === x ? 0 : -1; }); act(b.act, undefined, true); }); n.appendChild(x); }); }
   fill(n, it); return n;
@@ -153,13 +172,13 @@ function render() {
   const h = el("h1", { text: v.title, tabindex: "-1" }); page.appendChild(h); v.lines.forEach(t => page.appendChild(el("p", { cls: "line", text: t })));
   nodes = v.items.map((it, i) => make(it, i)); nodes.forEach(n => page.appendChild(n)); window.scrollTo(0, 0);
   const zone = v.items.find(i => i.t === "zone"), pick = n => n.matches("button,p") ? n : n.querySelector('[tabindex="0"],select,input,textarea,button');
-  let to = had >= 0 && nodes[had] ? pick(nodes[had]) : zone && v.items[0] === zone ? null : m.querySelector("button,select,input") || h;
+  let to = had >= 0 && nodes[had] ? pick(nodes[had]) : zone && v.items[0] === zone ? null : m.querySelector("button,select,input,textarea") || h;
   if (!to && zone) to = roll(zone.id); (to || h).focus();
 }
 document.addEventListener("focusin", ev => {
   const t = ev.target, z = t.parentNode && t.parentNode.dataset ? t.parentNode.dataset.zone : null; if (z && !filling) { SS.landed(G, z, [...t.parentNode.children].indexOf(t)); roll(z); }
   if (quiet) return; let text = t.getAttribute("aria-label") || (t.labels && t.labels[0] ? t.labels[0].textContent : t.textContent) || "";
-  if (t.type === "checkbox") text += t.checked ? ", on" : ", off"; else if (t.tagName === "SELECT") text += ", " + (t.selectedOptions[0] || {}).text; else if (/^(INPUT|TEXTAREA)$/.test(t.tagName)) text += ", " + (t.value.split("\n")[0] || "empty");
+  if (t.type === "checkbox") text += t.checked ? ", on" : ", off"; else if (t.tagName === "SELECT") text += ", " + (t.selectedOptions[0] || {}).text; else if (/^(INPUT|TEXTAREA)$/.test(t.tagName)) text += ", " + (t.type === "password" ? (t.value ? "filled in, not shown" : "empty") : t.value.split("\n")[0] || "empty");
   if (player.cur) duck(text); if (mode() === "voice" && text) speak(text, !said);
 });
 // The line that is sung now is marked in the picture.
@@ -185,6 +204,16 @@ window.appLate = (ok, data) => run(SS.act(G, "saved", !ok ? "Sorry, the file cou
 window.appBack = () => { const v = SS.view(G); if (v.back) { act(v.back); return true; } return false; };
 window.appPause = () => { if (G.playing) { act("play"); } };
 
+// The AI helper, with a pretend AI on this computer (tests/fake_ai.py).
+async function aiTest({ wait, must, shot, click, label, text }) {
+  const box = id => document.querySelector('[data-entry="' + id + '"]'), done = async () => { for (let i = 0; i < 200 && G.asking; i++) await wait(50); must(!G.asking, "an answer in time"); await wait(60); }, status = () => $("status").textContent, pick = v => { const s = document.querySelector("select"); s.value = v; s.dispatchEvent(new Event("change")); };
+  act("page:home"); click(/^3\./); must(shownId === "ai" && document.activeElement === box("idea"), "the AI page, in the box: " + label()); await shot("s12-ai"); box("idea").value = "Fishing with my grandpa"; click(/^Copy the request/); must(shownId === "aipaste", "paste page"); box("answer").value = "Sure!\n\nTitle: Blue Boat\nStyle: folk\n\n[Verse]\nOne little boat upon the bay\nIt rocked and rolled and sailed away\n\n[Chorus]\nBlue boat, blue boat, carry me\nOver the water, over the sea"; click(/^Use this song/); must(shownId === "lyrics" && SS.song(G).title === "Blue Boat", "a pasted answer");
+  act("page:aiset"); pick("claude"); must(box("key").type === "password", "the key is not shown"); box("key").value = "sk-ant-wrong-0123456789"; click(/^Keep this key/); must(shownId === "asking", "it checks"); await done(); must(/did not accept the key/.test(status()), "a wrong key: " + status()); await shot("s13-set"); must(box("key"), "the box is there again"); box("key").value = "sk-ant-test-0123456789abcdef"; click(/^Keep this key/); await done(); must(/It works/.test(status()), "the right key: " + status()); must(!/sk-ant/.test(JSON.stringify(Object.assign({}, localStorage))), "the key is not with the songs");
+  act("page:ai"); must(box("idea").value === "Fishing with my grandpa", "still there"); click(/^Write the lyrics/); must(shownId === "asking", "asking"); await shot("s14-asking"); await done(); must(shownId === "lyrics" && SS.song(G).title === "Fishing with Grandpa" && SS.song(G).M.style === "country" && !/Would you|Here is/.test(text()), "a song from the AI: " + text()); must(/^Verse 1\. Grandpa woke/.test(label()), "on its first line: " + label());
+  click(/^H\. /); box("wish").value = "a wet cat"; click(/^Change the lyrics/); await done(); must(/big wet cat/.test(text()), "changed"); act("undo"); must(/old gray cat/.test(text()), "and back"); act("l:edit"); click(/^Ask the AI for lines/); await done(); must(shownId === "line" && label() === "We laughed until the morning light", "lines: " + label()); await shot("s15-lines"); cells("ideas")[1].click(); must(box("line").value === "The stars were singing through the night", "in the box"); act("l:leave");
+  for (const [t, re] of [["BROKE", /no credit/], ["REFUSE", /did not want/]]) { act("page:ai"); box("idea").value = t; click(/^Write the lyrics/); await done(); must(shownId === "ai" && re.test(status()), t + ": " + status()); } box("idea").value = "SLOW"; click(/^Write the lyrics/); await wait(100); click(/^Stop/); must(!asking && shownId === "ai", "stopped");
+  act("page:aiset"); click(/^Forget my key/); must(box("key"), "forgotten"); pick("local"); click(/^Check that it works/); await done(); must(G.S.aiLocal === "tiny:1b", "the model of Ollama: " + G.S.aiLocal + status()); act("page:ai"); box("idea").value = "my dog"; click(/^Write the lyrics/); await done(); must(shownId === "lyrics" && SS.song(G).title === "Fishing with Grandpa 2", "from Ollama: " + SS.song(G).title);
+}
 // ---- A test, for the test build: makes lyrics, changes them, makes the song, plays and saves it.
 window.appSelfTest = async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms)), must = (ok, what) => { if (!ok) throw new Error(what); }, shot = async n => { await wait(150); await host.call("shot", { name: n }).catch(() => {}); };
@@ -197,6 +226,6 @@ window.appSelfTest = async () => {
   await wait(700); const p = position(); must(p > 0.3 && p < 3, "time goes on: " + p); press("."); must(position() > p + 9, "10 seconds on: " + position()); await wait(300); must(document.querySelector(".now"), "marked"); act("play"); must(!player.cur && G.pos > 9, "stops"); act("play"); await wait(200); must(position() > 9, "goes on from there"); cells("parts")[2].click(); await wait(100); must(Math.abs(position() - SST.secOf(G.plan, G.plan.parts[2].at)) < 1.5, "from a part"); await shot("s7-song"); playSong(G.plan.secs - 0.6); for (let i = 0; i < 60 && G.playing; i++) await wait(50); must(!G.playing, "the end is noticed");
   click(/^S\. Save/); if (WINDOWS) for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); for (let i = 0; i < 60 && !G.saved; i++) await wait(50); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } await shot("s8-save");
   act("page:write"); box("words").value = "Carol and Josh went down to the sea\nThey sang to the fish and the fish sang to me\n\nSing it again\nUnder the rain\n\nThe boat was too small and the waves were too tall\nBut nobody minded the water at all\n\nSing it again\nUnder the rain"; await shot("s9-write"); click(/^Use these words/); must(SS.song(G).parts.map(q => q.t).join() === "verse,chorus,verse,chorus" && SS.song(G).title === "Sing it again", "finds the chorus");
-  for (const a of ["all", "mine", "settings", "help"]) { act("page:" + a); await shot("s10-" + a); } act("set:contrast", true); act("set:large", true); act("page:lyrics"); await shot("s11-contrast"); must(JSON.parse(localStorage.getItem(KEY)).songs.length === 2, "saved songs"); return "OK 2 songs, made in " + secs.toFixed(1) + " seconds";
+  for (const a of ["all", "mine", "settings", "help"]) { act("page:" + a); await shot("s10-" + a); } act("set:contrast", true); act("set:large", true); act("page:lyrics"); await shot("s11-contrast"); if (host.testAI) await aiTest({ wait, must, shot, click, label, text }); must(JSON.parse(localStorage.getItem(KEY)).songs.length === (host.testAI ? 5 : 2), "saved songs"); return "OK 2 songs, made in " + secs.toFixed(1) + " seconds";
 };
 run(SS.start(G)); if (!shownId) render();

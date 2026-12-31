@@ -5,7 +5,7 @@
 
 stdenv.mkDerivation {
   pname = "song-spark";
-  version = "1.0.0";
+  version = "1.1.0";
   src = lib.cleanSource ./.;
   nativeBuildInputs = [ wrapGAppsHook3 gobject-introspection ];
   buildInputs = [ gjs gtk3 at-spi2-core gsettings-desktop-schemas
@@ -15,8 +15,8 @@ stdenv.mkDerivation {
     runHook preInstall
     d=$out/share/song-spark
     mkdir -p $d/www $d/linux $out/bin
-    cp www/dict.js www/words.js www/lyrics.js www/theory.js www/synth.js www/voice.js www/tune.js www/song.js $d/www/
-    cp linux/main.js linux/speak_helper.py linux/app_voices.py $d/linux/
+    cp www/dict.js www/words.js www/lyrics.js www/theory.js www/synth.js www/voice.js www/tune.js www/ai.js www/song.js $d/www/
+    cp linux/main.js linux/speak_helper.py linux/app_voices.py linux/ai_helper.py $d/linux/
     cat > $out/bin/song-spark <<SH
     #!${stdenv.shell}
     exec ${gjs}/bin/gjs $d/linux/main.js "\$@"

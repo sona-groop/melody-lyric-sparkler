@@ -1,7 +1,7 @@
 /*
  * Song Spark for Android. Shows the app (assets/www) in a WebView and connects it to Android: the phone's
  * own voice, TalkBack, the clipboard, saving songs and lyrics where you choose, and the Back button.
- * The app needs no internet and asks for no permissions.
+ * The page itself never uses the internet. Only when you ask Claude for help, this file takes the request there.
  * Copyright (C) 2026 Carol and Josh (jhdrummer3). GNU AGPL v3 or later.
  */
 package com.carolweeks.songspark;
@@ -25,12 +25,17 @@ import android.webkit.WebViewClient;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
@@ -42,6 +47,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private WebView web;
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
+    // The request to Claude that is on its way, so that it can be stopped.
+    private volatile HttpURLConnection asking = null;
     private static final int SAVE = 7;
     // The request that waits until you have chosen where the file goes.
     private int saving = 0;
@@ -143,6 +150,33 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
     }
 
+    // The key for Claude is kept apart from the songs, in the private folder of the app, and is left out of backups.
+    private android.content.SharedPreferences keys() { return getSharedPreferences("ai", MODE_PRIVATE); }
+
+    private void ask(final int id, final JSONObject q) {
+        JSONObject r = new JSONObject(); HttpURLConnection c = null;
+        try {
+            try {
+                String key = keys().getString("key", ""), path = q.optString("path");
+                if (key.isEmpty()) { r.put("error", "nokey"); }
+                else if (!"claude".equals(q.optString("to")) || !path.matches("/v1/[a-z]+(\\?limit=\\d+)?")) { r.put("error", "offline"); }
+                else {
+                    c = asking = (HttpURLConnection) new URL("https://api.anthropic.com" + path).openConnection();
+                    c.setInstanceFollowRedirects(false); c.setConnectTimeout(20000); c.setReadTimeout(Math.max(5, Math.min(600, q.optInt("secs", 60))) * 1000); c.setUseCaches(false);
+                    c.setRequestMethod("GET".equals(q.optString("method")) ? "GET" : "POST");
+                    c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("x-api-key", key); c.setRequestProperty("anthropic-version", "2026-10-21");
+                    if (!q.optString("beta").isEmpty()) c.setRequestProperty("anthropic-beta", q.optString("beta"));
+                    JSONObject body = q.optJSONObject("body");
+                    if (body != null) { byte[] b = body.toString().getBytes(StandardCharsets.UTF_8); c.setDoOutput(true); c.setFixedLengthStreamingMode(b.length); try (OutputStream out = c.getOutputStream()) { out.write(b); } }
+                    int status = c.getResponseCode(); ByteArrayOutputStream all = new ByteArrayOutputStream();
+                    try (InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream()) { byte[] b = new byte[16384]; int n; while (in != null && all.size() < 4000000 && (n = in.read(b)) > 0) all.write(b, 0, n); }
+                    r.put("status", status); r.put("text", new String(all.toByteArray(), StandardCharsets.UTF_8));
+                }
+            } catch (SocketTimeoutException e) { r.put("error", "slow"); } catch (IOException e) { r.put("error", "offline"); }
+        } catch (Exception e) { reply(id, false, "no answer"); return; } finally { if (c != null) c.disconnect(); if (asking == c) asking = null; }
+        reply(id, true, r.toString());
+    }
+
     private void sayLate() { if (loaded && lateWord != null) { web.evaluateJavascript(lateWord, null); lateWord = null; } }
 
     private void reply(final int id, final boolean ok, final String data) {
@@ -167,11 +201,17 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 case "saveEnd": runOnUiThread(() -> {
                     Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a.optString("type")).putExtra(Intent.EXTRA_TITLE, a.optString("name"));
                     try { saving = id; startActivityForResult(i, SAVE); } catch (Exception e) { saving = 0; reply(id, false, "no file app"); } }); return;
+                case "keyKeep": { String k = a.optString("key"); reply(id, (k.isEmpty() ? keys().edit().remove("key") : keys().edit().putString("key", k)).commit(), "true"); return; }
+                case "ai": new Thread(() -> ask(id, a)).start(); return;
+                case "aiStop": { final HttpURLConnection c = asking; if (c != null) new Thread(c::disconnect).start(); reply(id, true, "true"); return; }
                 default: reply(id, false, "unknown");
             }
         }
 
         private ClipboardManager clip() { return (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE); }
+
+        @JavascriptInterface
+        public boolean hasKey() { return keys().contains("key"); }
 
         /** The app voice for short messages. urgent = interrupt what is being said now. */
         @JavascriptInterface

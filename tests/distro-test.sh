@@ -24,6 +24,7 @@ su - t -c '
   export DISPLAY=:5 NO_AT_BRIDGE=1 BP_SILENT=1 BP_SELFTEST=1
   dbus-run-session -- ./SongSpark/song-spark 2>&1 | grep -E \"SELFTEST|Error|error:|Installing|Installed|missing\" | grep -v Gtk-WARNING | tee /tmp/said
   echo \"menu entry: \$(ls ~/.local/share/applications)\"
+  echo sk-ant-wrong-0123456789 > /tmp/key; echo \"{\\\"to\\\":\\\"claude\\\",\\\"method\\\":\\\"GET\\\",\\\"path\\\":\\\"/v1/models\\\",\\\"secs\\\":30}\" | python3 SongSpark/linux/ai_helper.py /tmp/key | grep -q \"401\" && echo \"Claude can be reached from here\" || echo \"NOT OK: Claude cannot be reached\"
   grep -q \"SELFTEST OK\" /tmp/said || { echo \"NOT OK: the app did not pass its self-test\"; exit 1; }
 '
 "

@@ -4,10 +4,11 @@
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SS = (function () {
 "use strict";
-var VERSION = "1.0.0", NAME = "Song Spark", MAX = 200;
+var VERSION = "1.1.0", NAME = "Song Spark", MAX = 200;
 var clone = function (x) { return JSON.parse(JSON.stringify(x)); }, clamp = function (n, a, b) { return Math.max(a, Math.min(b, n)); }, plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); }, cap = function (s) { return s ? s[0].toUpperCase() + s.slice(1) : s; };
-var DEFAULTS = { talk: "auto", rate: 1, duck: true, volume: 80, large: false, contrast: false, ui: true };
+var DEFAULTS = { talk: "auto", rate: 1, duck: true, volume: 80, large: false, contrast: false, ui: true, ai: "off", aiModel: SSA.MODELS[0][0], aiLocal: "" };
 var SINGERS = SSV.SINGERS.map(function (s) { return [s.id, s.name]; }).concat(SST.NOBODY), SIZES = [["short", "Short: two verses, two choruses"], ["normal", "Normal: with a bridge"], ["long", "Long"]];
+var STYLES = [["any", "Let the AI choose"]].concat(SST.STYLES.map(function (x) { return [x.id, x.name]; })), longText = function (t) { return String(t || "").replace(/\s+/g, " ").trim().slice(0, 1500); };
 var one = function (list, v, d) { return list.some(function (x) { return (x.id || x[0]) === v; }) ? v : d; }, obj = function (x) { return x && typeof x === "object" && !Array.isArray(x) ? x : {}; };
 var newSeed = function () { return 1 + Math.floor(Math.random() * 999999); };
 function music(x, style) { x = obj(x); var st = one(SST.STYLES, x.style, one(SST.STYLES, style, "pop")), t = Math.round(x.tempo); return { style: st, singer: one(SINGERS, x.singer, "woman"), key: x.key >= 0 && x.key <= 11 ? Math.round(x.key) : -1, tempo: t >= 50 && t <= 180 ? t : 0, seed: clamp(Math.round(x.seed) || newSeed(), 1, 999999), harmony: x.harmony !== false, band: x.band >= 0 && x.band <= 120 ? Math.round(x.band) : 80 }; }
@@ -18,8 +19,9 @@ function tidy(x, i) {
 }
 function newApp(stored, plat) {
   var st = obj(stored), S = Object.assign({}, DEFAULTS), saved = obj(st.S), w = obj(st.want); for (var k in DEFAULTS) if (typeof saved[k] === typeof DEFAULTS[k]) S[k] = saved[k];
+  S.aiModel = one(SSA.MODELS, S.aiModel, DEFAULTS.aiModel); if (!plat || !(S.ai === "claude" || S.ai === "local" && plat.local)) S.ai = "off";
   var songs = (Array.isArray(st.songs) ? st.songs : []).slice(0, MAX).map(tidy).filter(function (s) { return s.parts.length; });
-  var G = { plat: plat || {}, S: S, first: !stored, songs: songs, cur: songs.length ? clamp(Math.round(st.cur) || 0, 0, songs.length - 1) : -1, want: { theme: one(SSL.THEMES, w.theme, "love"), size: one(SIZES, w.size, "normal"), name: SSL.clean(w.name, 30), thing: SSL.clean(w.thing, 40), hook: SSL.clean(w.hook, 60) }, page: "home", pv: 1, at: 0, part: 0, idea: 0, mine: 0, undo: [], redo: [], ev: [], playing: false, pos: 0, ready: null, plan: null, making: null, dirty: true };
+  var G = { plat: plat || {}, S: S, first: !stored, songs: songs, cur: songs.length ? clamp(Math.round(st.cur) || 0, 0, songs.length - 1) : -1, want: { theme: one(SSL.THEMES, w.theme, "love"), size: one(SIZES, w.size, "normal"), name: SSL.clean(w.name, 30), thing: SSL.clean(w.thing, 40), hook: SSL.clean(w.hook, 60), idea: longText(w.idea), style: one(STYLES, w.style, "any") }, page: "home", pv: 1, at: 0, part: 0, idea: 0, mine: 0, undo: [], redo: [], ev: [], playing: false, pos: 0, ready: null, plan: null, making: null, asking: null, asked: 0, wish: "", extra: null, models: S.aiLocal ? [S.aiLocal] : [], dirty: true };
   save(G); return G;
 }
 function save(G) { G.store = { app: "song-spark", v: 1, S: G.S, songs: G.songs, cur: G.cur, want: G.want }; G.dirty = true; }
@@ -75,10 +77,10 @@ function otherWords(G) {
   var i = p[1], j = partner(part.lines, i); mark(G); if (j < 0) { part.lines[i] = two[0]; tell(G, "New line."); } else { part.lines[Math.min(i, j)] = two[0]; part.lines[Math.max(i, j)] = two[1]; } sameChorus(G, p[0]); changed(G); blip(G, "paste"); focus(G, "lines"); if (j >= 0) tell(G, "Two new lines: " + two[0] + ". " + two[1] + ".");
 }
 function partner(lines, i) { var order = [i % 2 ? -1 : 1, i % 2 ? 1 : -1, 2, -2]; for (var k = 0; k < 4; k++) { var j = i + order[k]; if (lines[j] !== undefined && lines[j] !== lines[i] && SSW.rhyme(lines[i], lines[j])) return j; } return -1; }
-function openLine(G, adding) { G.adding = !!adding; G.idea = 0; G.draft = null; go(G, "line"); }
+function openLine(G, adding) { G.adding = !!adding; G.idea = 0; G.draft = null; G.extra = null; go(G, "line"); }
 // What this line should rhyme with: the line before it, or the one after.
 function rhymeWith(G) { var s = song(G), p = spot(G), l = s.parts[p[0]].lines, i = p[1]; if (G.adding) return l[i]; return partner(l, i) >= 0 ? l[partner(l, i)] : i > 0 ? l[i - 1] : l[i + 1] || l[i]; }
-function lineIdeas(G) { var s = song(G), have = []; s.parts.forEach(function (x) { have = have.concat(x.lines); }); return SSL.ideas(s.theme, rhymeWith(G), have); }
+function lineIdeas(G) { var s = song(G), have = []; s.parts.forEach(function (x) { have = have.concat(x.lines); }); return (G.extra || []).concat(SSL.ideas(s.theme, rhymeWith(G), have)); }
 function writeIt(G, vals) {
   var W = G.want; ["name", "thing", "hook"].forEach(function (k) { if (vals[k] !== undefined) W[k] = SSL.clean(vals[k], { name: 30, thing: 40, hook: 60 }[k]); }); var x = SSL.write(Object.assign({ seed: newSeed() }, W)), old = song(G);
   var s = tidy({ title: x.title, theme: W.theme, parts: x.parts, M: { style: x.style, singer: old ? old.M.singer : "woman" } }, G.songs.length); if (!add(G, s)) return; blip(G, "done"); go(G, "lyrics"); focus(G, "lines"); tell(G, "Your lyrics are ready: " + s.title + ". Up and Down read them line by line. M goes on to the music.");
@@ -88,12 +90,54 @@ function takeText(G, vals, fresh) {
   if (fresh) { var ch = r.parts.filter(function (p) { return p.t === "chorus"; })[0] || r.parts[0]; if (!add(G, tidy({ title: t || ch.lines[0].replace(/[.,;!?]+$/, "").slice(0, 60), parts: r.parts, theme: G.want.theme }, G.songs.length))) return; } else { mark(G); var s = song(G); s.parts = r.parts; if (t) s.title = t; G.at = 0; changed(G); }
   go(G, "lyrics"); focus(G, "lines"); blip(G, "paste"); tell(G, "Your song has " + plural(r.parts.length, "part") + " and " + plural(rows(song(G)).length, "line") + "." + (r.cut ? " It was too long, so only the first " + SSL.MAXLINES + " lines are in it." : "") + " M goes on to the music.");
 }
+// ---- The AI helper. It is off until the person chooses one, and it is only asked when a button for it is pressed.
+function ready(G) { return G.S.ai === "claude" ? !!G.plat.hasKey : G.S.ai === "local" && !!G.S.aiLocal; }
+function whoAI(G) { return G.S.ai === "local" ? "the AI on this computer" : "Claude"; }
+function question(G, kind) {
+  var W = G.want, s = song(G); if (kind === "new") return W.idea ? { kind: kind, idea: W.idea, size: W.size, style: W.style } : null; if (!s) return null;
+  if (kind === "change") return G.wish ? { kind: kind, text: SSL.text(s), wish: G.wish } : null; return { kind: kind, text: SSL.text(s), line: lineText(G), adding: G.adding, rhyme: rhymeWith(G) };
+}
+function askAI(G, kind) {
+  if (G.S.ai === "off" && /^(check|pull)$/.test(kind)) return; var q = { kind: kind }; if (!/^(check|pull)$/.test(kind)) { if (!ready(G)) { go(G, "aiset"); tell(G, "First choose which AI helps you."); return; } q = question(G, kind); if (!q) { blip(G, "edge"); tell(G, "First say what you want, in the box."); return; } }
+  if (G.playing) stop(G); var q2 = SSA.request(G.S.ai, G.S.ai === "local" ? G.S.aiLocal : G.S.aiModel, q); q2.id = ++G.asked; G.asking = { id: q2.id, kind: kind, from: G.page, n: 0 }; go(G, "asking");
+  tell(G, kind === "check" ? "Checking." : kind === "pull" ? "Downloading. This can take a long time, and you hear when it is done." : cap(whoAI(G)) + " is writing.", true); out(G, { ai: q2 });
+}
+function gotAI(G, r) {
+  var A = G.asking; if (!A || !r || r.id !== A.id) return; G.asking = null; go(G, A.from); var a = SSA.answer(G.S.ai, r); if (a.bad) { if (G.S.ai === "claude" && r.status === 401) { G.plat.hasKey = false; out(G, { key: "" }); go(G, "aiset"); } blip(G, "edge"); tell(G, a.bad, true); return; }
+  if (A.kind === "pull") { G.S.aiLocal = SSA.LOCAL; askAI(G, "check"); return; }
+  if (A.kind === "check") {
+    if (G.S.ai !== "local") { blip(G, "done"); tell(G, "It works. Claude can help you now.", true); return; } G.models = SSA.models(a.json); if (G.models.indexOf(G.S.aiLocal) < 0) G.S.aiLocal = G.models[0] || ""; save(G); G.pv++;
+    blip(G, G.S.aiLocal ? "done" : "edge"); tell(G, G.S.aiLocal ? "It works. The AI on this computer can help you now, with the model " + G.S.aiLocal + "." : "Ollama is running, but it has no writer yet. The button Download a writer gets one.", true); return;
+  }
+  if (A.kind === "line") { var l = SSA.lines(a.text); if (!l.length) { blip(G, "edge"); tell(G, "There were no lines in the answer. Try again.", true); return; } G.extra = l; G.idea = 0; G.pv++; blip(G, "done"); focus(G, "ideas"); tell(G, plural(l.length, "line") + " from the AI. Up and Down read them, and Enter puts one in the box."); return; }
+  useAI(G, A.kind, a.text);
+}
+// Lyrics from an AI: sent by it, or pasted by the person.
+function useAI(G, kind, text) {
+  var x = SSA.song(text), n = x.parts.reduce(function (a, p) { return a + p.lines.length; }, 0), s = song(G); if (n < 4) { blip(G, "edge"); tell(G, String(text || "").trim() ? "I could not find a song in that answer. Try again, or say it in another way." : "Paste the answer in the box first.", true); return; }
+  if (kind === "change" && s) { mark(G); s.parts = tidy(x, 0).parts; if (x.title) s.title = tidy(x, 0).title; G.at = 0; G.wish = ""; changed(G); }
+  else { var ch = x.parts.filter(function (p) { return p.t === "chorus"; })[0] || x.parts[0], th = x.theme || G.want.theme, st = G.want.style !== "any" ? G.want.style : x.style || SSL.THEMES.filter(function (t) { return t.id === th; })[0].style; if (!add(G, tidy({ title: x.title || ch.lines[0].replace(/[.,;!?]+$/, ""), theme: th, parts: x.parts, M: { style: st, singer: s ? s.M.singer : "woman" } }, G.songs.length))) return; }
+  go(G, "lyrics"); focus(G, "lines"); blip(G, "done"); tell(G, (kind === "change" ? "The lyrics are changed: " + song(G).title + ". Control Z brings the old ones back." : "Your lyrics are ready: " + song(G).title + ". M goes on to the music.") + (x.cut ? " It was too long, so only the first " + SSL.MAXLINES + " lines are in it." : "") + " Up and Down read them line by line.");
+}
+function ai(G, what, value, vals) {
+  switch (what) {
+  case "new": case "change": case "line": case "check": askAI(G, what); return;
+  case "pull": if (G.S.ai === "local") askAI(G, "pull"); return;
+  case "copy": case "copychange": { var k = what === "copy" ? "new" : "change", q = question(G, k); if (!q) { blip(G, "edge"); tell(G, "First say what you want, in the box."); return; } G.pasteFor = k; out(G, { clip: SSA.whole(q) }); blip(G, "copy"); go(G, "aipaste"); tell(G, "The request is copied. Paste it into any AI, copy its answer, and paste that in the box here."); return; }
+  case "use": useAI(G, G.pasteFor || "new", vals.answer); return;
+  case "keep": { var key = String(vals.key || "").trim(); if (!/^[\x21-\x7e]{20,300}$/.test(key)) { blip(G, "edge"); tell(G, "That is not a Claude key. It starts with s k, dash, ant, and is one long word."); return; } G.plat.hasKey = true; out(G, { key: key }); askAI(G, "check"); return; }
+  case "forget": G.plat.hasKey = false; out(G, { key: "" }); G.pv++; tell(G, "The key is gone from this device."); return;
+  case "lost": G.plat.hasKey = false; if (G.asking) { out(G, { unai: true }); go(G, G.asking.from); G.asking = null; } G.pv++; tell(G, "Sorry, the key could not be kept on this device.", true); return;
+  }
+}
 // ---- What is on each page
 var btn = function (label, act, key, main, desc) { return { t: "button", label: label, act: act, key: key || null, main: !!main, desc: desc || null }; };
 var choose = function (label, act, value, options) { return { t: "choose", label: label, act: act, value: value, options: options }; };
 var HELP = [
   ["What Song Spark does", "It makes a whole song with you. First the lyrics, then the music. The app writes a tune for your words, and a singer and a band perform it. You can save the song as a sound file."],
   ["Lyrics, made for you", "Choose what the song is about. You can put in a name, a thing or a place, and the line that comes back in the chorus. Then press Write the lyrics."],
+  ["An AI helper", "You can also ask an AI to write the lyrics, to change them, or to give you lines. Say in your own words what the song is about. There are three ways. One: copy the request, paste it into any AI you use, and paste the answer back. That needs nothing. Two: Claude, on the internet, with a key of your own. A key comes from platform.claude.com, and Claude costs money, usually a few cents for a song. Three, on a computer: the free program Ollama from ollama.com. It works without the internet and is slower and simpler. Choose on the page Set up the AI."],
+  ["What an AI gets", "Nothing, until you press a button that asks it. Then it gets what you typed for it, and the lyrics it must change. Claude is made by the company Anthropic, which can keep requests for 30 days or more. Your key stays on your device. An AI can make mistakes, or write a line that is like a song that exists, so read the lyrics before you share them."],
   ["Your own lyrics", "Type or paste your words. Leave an empty line between the parts. You can write Verse, Chorus or Bridge on a line of its own over a part. A chorus that has the same words each time is found by itself."],
   ["Change the lyrics", "Up and Down go from line to line. Enter changes a line, and gives you words and whole lines that rhyme. N gives two other lines. A adds a line. Delete takes one away. Control with Up or Down moves a line. Control Z takes back a change. When you change a chorus, the other choruses change with it."],
   ["The music", "M goes to the music. Choose a style, who sings, the speed and the key, and press Make the song. T gives the same words another tune. Every tune has a number, so a tune you like stays with the song."],
@@ -102,19 +146,36 @@ var HELP = [
   ["Save", "W on the Save page makes a WAV sound file. MIDI is for other music programs, with the tune, the words and the band. The lyrics can be saved as text."],
   ["Help the singer", "The voices are made by the computer, and they say words the way a dictionary does. If a name or a word is sung wrong, write it the way it sounds. Lines of 6 to 12 syllables sing best."],
   ["Keys everywhere", "Escape goes back. F1 is help. F2 changes what speaks. F4 makes the music softer when something speaks. The letter at the start of a button presses that button."],
-  ["Whose song is it", "The lines that Song Spark gives you were written for this app, and the tunes are made new. You may use the songs you make in any way you like."]
+  ["Whose song is it", "The lines that Song Spark gives you were written for this app, and the tunes are made new. You may use the songs you make in any way you like. For words from an AI, the rules of that AI count too."]
 ];
 function view(G) {
   var s = song(G), v = { id: G.page, title: "", lines: [], items: [], back: G.page === "home" ? null : "page:home" }, I = v.items, back = function (to, label) { v.back = to || "page:home"; I.push(btn(label || "Back", v.back)); }, playBtn = function () { return btn(G.playing ? "P. Stop" : "P. Play the song", "play", "p", true); };
   if (G.page === "home") {
     v.title = NAME; v.lines = [s ? "Open now: " + s.title + ", " + plural(rows(s).length, "line") + "." : "Make a song in two steps: first the lyrics, then the music."];
-    I.push(btn("1. Make lyrics for me", "page:make", "1", !s)); I.push(btn("2. Write or paste my own lyrics", "page:write", "2"));
+    I.push(btn("1. Make lyrics for me", "page:make", "1", !s)); I.push(btn("2. Write or paste my own lyrics", "page:write", "2")); I.push(btn("3. Make lyrics with an AI helper", "page:ai", "3"));
     if (s) { I.push(btn("L. Read or change the lyrics", "page:lyrics", "l")); I.push(btn("M. Add the music", "page:music", "m", true)); I.push(btn(G.playing ? "P. Stop" : "P. Play the song", "play", "p")); I.push(btn("O. My songs, " + G.songs.length, "page:mine", "o")); I.push(btn("S. Save as a sound file, and more", "page:save", "s")); }
-    I.push(btn("Settings", "page:settings")); I.push(btn("F1. Help", "page:help")); if (G.plat.canQuit) I.push(btn("Quit", "quit"));
+    I.push(btn("Settings", "page:settings")); I.push(btn("Set up the AI", "page:aiset")); I.push(btn("F1. Help", "page:help")); if (G.plat.canQuit) I.push(btn("Quit", "quit"));
   } else if (G.page === "make") {
     var W = G.want; v.title = "Make lyrics for me"; v.lines = ["Only the first choice is needed. The three boxes may stay empty."];
     I.push(choose("What is the song about", "w:theme", W.theme, SSL.THEMES.map(function (t) { return [t.id, t.name]; }))); I.push({ t: "entry", id: "name", label: "A name to put in the song", value: W.name, submit: "w:go" }); I.push({ t: "entry", id: "thing", label: "A thing or place, such as: the old blue truck", value: W.thing, submit: "w:go" }); I.push({ t: "entry", id: "hook", label: "The line that comes back in the chorus", value: W.hook, submit: "w:go", long: true });
     I.push(choose("How long", "w:size", W.size, SIZES)); I.push(btn("Write the lyrics", "w:go", null, true)); back();
+  } else if (G.page === "ai") {
+    v.title = "Make lyrics with an AI helper"; v.lines = [ready(G) ? "Say what the song is about, and " + whoAI(G) + " writes it." : "Say what the song is about. Then copy the request to any AI you use, or set up an AI in this app."];
+    I.push({ t: "area", id: "idea", small: true, label: "What is the song about? Use your own words", value: G.want.idea }); I.push(choose("Style", "w:style", G.want.style, STYLES)); I.push(choose("How long", "w:size", G.want.size, SIZES));
+    if (ready(G)) I.push(btn("Write the lyrics", "ai:new", null, true)); I.push(btn("Copy the request, for any AI", "ai:copy", null, !ready(G))); I.push(btn("Paste an answer", "page:aipaste")); I.push(btn("Set up the AI", "page:aiset")); back();
+  } else if (G.page === "aichange") {
+    v.title = "Ask an AI to change " + s.title; v.lines = ["You get the whole song back. Control Z brings the old lyrics back."]; I.push({ t: "area", id: "wish", small: true, label: "What must be different? Such as: make verse 2 happier", value: G.wish });
+    if (ready(G)) I.push(btn("Change the lyrics", "ai:change", null, true)); I.push(btn("Copy the request, for any AI", "ai:copychange", null, !ready(G))); I.push(btn("Set up the AI", "page:aiset")); back("page:lyrics", "Back to the lyrics");
+  } else if (G.page === "aipaste") {
+    v.title = "Paste the answer of the AI"; v.lines = ["Paste the whole answer. Song Spark finds the song in it."]; I.push({ t: "area", id: "answer", label: "The answer", value: "" }); I.push(btn("Use this song", "ai:use", null, true)); if (G.pasteFor === "change" && s) back("page:aichange"); else back("page:ai");
+  } else if (G.page === "aiset") {
+    var C = G.S.ai === "claude", O = G.S.ai === "local"; v.title = "Set up the AI"; v.lines = ["You can always copy a request to any AI. Here you choose one that this app asks by itself."];
+    I.push(choose("Which AI", "set:ai", G.S.ai, [["off", "None"], ["claude", "Claude, on the internet, with your own key"]].concat(G.plat.local ? [["local", "Ollama, free, on this computer"]] : [])));
+    if (C) { if (G.plat.hasKey) { I.push(choose("Model", "set:aiModel", G.S.aiModel, SSA.MODELS)); I.push(btn("Check that it works", "ai:check", null, true)); I.push(btn("Forget my key", "ai:forget")); } else { I.push({ t: "entry", id: "key", label: "Your Claude key", value: "", secret: true, long: true, submit: "ai:keep" }); I.push(btn("Keep this key, and check it", "ai:keep", null, true)); } I.push({ t: "text", text: "You make a key at platform.claude.com, with an account that has some credit. It is not the same as a Claude subscription. A song usually costs a few cents. What you ask is sent to Anthropic, the maker of Claude." }); }
+    if (O) { if (G.models.length) I.push(choose("Model", "set:aiLocal", G.S.aiLocal, G.models.map(function (m) { return [m, m]; }))); I.push(btn("Check that it works", "ai:check", null, true)); if (!G.models.length) I.push(btn("Download a writer, about 2 gigabytes", "ai:pull")); I.push({ t: "text", text: "First install Ollama from ollama.com and start it. Then nothing leaves this computer. A song can take some minutes, and it is simpler than one from Claude." }); }
+    back();
+  } else if (G.page === "asking") {
+    var A = G.asking; v.title = A.kind === "check" ? "Checking the AI" : A.kind === "pull" ? "Downloading" : "The AI is writing"; v.lines = ["You hear it when it is done."]; v.back = "stopai"; I.push(btn("Stop", "stopai", null, true));
   } else if (G.page === "write") {
     v.title = "Write or paste my own lyrics"; v.lines = ["One line of the song on each line. An empty line between the parts."]; I.push({ t: "entry", id: "title", label: "Name of the song. It may stay empty", value: "" }); I.push({ t: "area", id: "words", label: "The words", value: "" }); I.push(btn("Use these words", "t:new", null, true)); back();
   } else if (G.page === "all") {
@@ -123,10 +184,10 @@ function view(G) {
     var nm = SSL.names(s.parts), rr = rows(s); G.at = clamp(G.at, 0, rr.length - 1); v.title = "Lyrics: " + s.title; v.lines = ["Up and Down go from line to line. Enter changes a line."];
     I.push({ t: "zone", id: "lines", label: "Lyrics", list: true, wrap: 1, cur: G.at, cells: rr.map(function (r) { var l = s.parts[r[0]].lines; return { label: (r[1] === 0 ? nm[r[0]] + ". " : "") + l[r[1]], text: l[r[1]], sub: r[1] === 0 ? nm[r[0]] : "" }; }) });
     I.push({ t: "row", label: "This line", items: [btn("Change it", "l:edit"), btn("Two other lines", "l:other"), btn("Add a line below", "l:add"), btn("Move up", "l:up"), btn("Move down", "l:down"), btn("Take it away", "l:remove")] });
-    I.push(btn("M. Add the music", "page:music", "m", true)); I.push(btn("R. Read all the lyrics to me", "l:read", "r")); I.push(btn("E. Change all the words at once, and the name", "page:all", "e")); I.push(btn("G. Other lyrics about " + SSL.THEMES.filter(function (t) { return t.id === s.theme; })[0].name.toLowerCase(), "l:again", "g")); I.push(btn("C. Copy the lyrics", "l:copy", "c")); I.push(btn("Undo", "undo")); back();
+    I.push(btn("M. Add the music", "page:music", "m", true)); I.push(btn("R. Read all the lyrics to me", "l:read", "r")); I.push(btn("E. Change all the words at once, and the name", "page:all", "e")); I.push(btn("G. Other lyrics about " + SSL.THEMES.filter(function (t) { return t.id === s.theme; })[0].name.toLowerCase(), "l:again", "g")); I.push(btn("H. Ask an AI to change the lyrics", "page:aichange", "h")); I.push(btn("C. Copy the lyrics", "l:copy", "c")); I.push(btn("Undo", "undo")); back();
   } else if (G.page === "line") {
     var p = spot(G), text = lineText(G), w = SSW.lastWord(rhymeWith(G)), rl = w ? SSW.rhymes(w, 24) : [], id = lineIdeas(G); v.title = G.adding ? "A new line" : "Change this line"; v.lines = [(G.adding ? "It comes after: " + text : "Now it is: " + text) + ". " + SSL.names(s.parts)[p[0]] + "."];
-    I.push({ t: "entry", id: "line", label: G.adding ? "The new line" : "The line", value: G.draft !== null ? G.draft : G.adding ? "" : text, long: true, submit: "l:keep" }); I.push(btn("Keep it", "l:keep", null, true)); I.push(btn("Hear it sung", "l:hear"));
+    I.push({ t: "entry", id: "line", label: G.adding ? "The new line" : "The line", value: G.draft !== null ? G.draft : G.adding ? "" : text, long: true, submit: "l:keep" }); I.push(btn("Keep it", "l:keep", null, true)); I.push(btn("Hear it sung", "l:hear")); if (ready(G)) I.push(btn("Ask the AI for lines", "ai:line"));
     if (rl.length) I.push({ t: "text", text: "Words that rhyme with " + w + ": " + rl.join(", ") + "." }); if (id.length) { I.push({ t: "zone", id: "ideas", label: "Lines that rhyme. Enter puts one in the box", list: true, wrap: 1, cur: G.idea = clamp(G.idea, 0, id.length - 1), cells: id.map(function (l) { return { label: l, text: l, sub: "" }; }) }); }
     if (!G.adding) I.push(choose("This part of the song is", "l:kind", s.parts[p[0]].t, Object.keys(SSL.PARTS).map(function (k) { return [k, SSL.PARTS[k]]; }))); back("l:leave");
   } else if (G.page === "music") {
@@ -151,24 +212,28 @@ function view(G) {
   } else if (G.page === "settings") {
     var S = G.S; v.title = "Settings"; I.push(choose("What speaks", "set:talk", S.talk, [["auto", "Choose by itself"], ["reader", "My screen reader"], ["voice", G.plat.name === "android" ? "The phone's own voice" : "The computer's own voice"], ["off", "Nothing"]])); I.push(choose("How fast the voice is", "set:rate", S.rate, [[0.7, "Slow"], [1, "Normal"], [1.3, "Fast"], [1.7, "Very fast"]])); I.push(choose("How loud", "set:volume", S.volume, [20, 40, 60, 80, 100].map(function (n) { return [n, String(n)]; })));
     [["duck", "F4. Make the music softer when something speaks"], ["ui", "Short sounds"], ["large", "Large text"], ["contrast", "High contrast"]].forEach(function (x) { I.push({ t: "check", label: x[1], act: "set:" + x[0], value: S[x[0]] }); }); back();
-  } else if (G.page === "help") { v.title = "Help"; HELP.forEach(function (h) { I.push({ t: "text", text: h[0] + ". " + h[1] }); }); I.push({ t: "text", text: NAME + " " + VERSION + ". Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3). Free software, GNU AGPL version 3 or later. It never uses the internet, and makes all its own sounds. How words sound comes from the CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University." }); back(); }
+  } else if (G.page === "help") { v.title = "Help"; HELP.forEach(function (h) { I.push({ t: "text", text: h[0] + ". " + h[1] }); }); I.push({ t: "text", text: NAME + " " + VERSION + ". Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3). Free software, GNU AGPL version 3 or later. It only uses the internet when you ask Claude for help, and it makes all its own sounds. How words sound comes from the CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University." }); back(); }
   return v;
 }
 // ---- Buttons and lists
-var NEEDS = { lyrics: 1, all: 1, music: 1, save: 1, song: 1, line: 1 }, ZONE = { lyrics: "lines", song: "parts", mine: "mine" };
+var NEEDS = { aichange: 1, lyrics: 1, all: 1, music: 1, save: 1, song: 1, line: 1 }, ZONE = { lyrics: "lines", song: "parts", mine: "mine" };
 function act0(G, a, value, vals) {
   var p = a.split(":"), num = parseFloat(value), s = song(G); vals = vals || {}; if (a !== "o:delete") G.sure = null; if (vals.line !== undefined && G.page === "line") G.draft = vals.line;
   // Choosing something on the first page must not empty the boxes.
   if (G.page === "make") ["name", "thing", "hook"].forEach(function (k) { if (vals[k] !== undefined) G.want[k] = SSL.clean(vals[k], { name: 30, thing: 40, hook: 60 }[k]); });
+  if (G.page === "ai" && vals.idea !== undefined) G.want.idea = longText(vals.idea); if (G.page === "aichange" && vals.wish !== undefined) G.wish = longText(vals.wish);
+  if (G.asking && !/^(ai:got|ai:still|ai:lost|stopai|quit)$/.test(a)) return;
   if (G.making && !/^(progress|made|stopmaking|quit)$/.test(p[0])) return;
   switch (p[0]) {
-  case "page": if (NEEDS[p[1]] && !s) { tell(G, "There is no song yet. Make some lyrics first."); return; } if (p[1] === "song" && !isReady(G)) p[1] = "music"; if (G.playing && /^(make|write|mine|all)$/.test(p[1])) stop(G); G.saved = null; if (p[1] === "mine") G.mine = Math.max(0, G.cur); go(G, p[1]); if (ZONE[p[1]] && p[1] !== "song" && G.songs.length) focus(G, ZONE[p[1]]); return;
+  case "page": if (NEEDS[p[1]] && !s) { tell(G, "There is no song yet. Make some lyrics first."); return; } if (p[1] === "song" && !isReady(G)) p[1] = "music"; if (G.playing && /^(make|write|mine|all|ai|aichange)$/.test(p[1])) stop(G); G.saved = null; if (p[1] === "mine") G.mine = Math.max(0, G.cur); if (p[1] === "aipaste") G.pasteFor = "new"; go(G, p[1]); if (ZONE[p[1]] && p[1] !== "song" && G.songs.length) focus(G, ZONE[p[1]]); return;
   case "play": toggle(G); return;
   case "go": if (p[1] === "start") need(G, ["play", 0]); else skip(G, p[1] === "back" ? -10 : 10); if (G.page !== "making") G.pv++; return;
   case "progress": if (G.making) { G.making.pct = num; G.pv++; } return;
   case "made": { var K = G.making; if (!K) return; G.making = null; if (!value) { go(G, K.from); tell(G, "Sorry, the song could not be made.", true); return; } G.ready = K.stamp; G.part = 0; if (K.then[0] === "play") { go(G, "song"); then_(G, K.then); } else { go(G, "save"); then_(G, K.then); } return; }
   case "stopmaking": { if (!G.making) return; var from = G.making.from; G.making = null; out(G, { unmake: true }); go(G, from); tell(G, "Stopped."); return; }
   case "ended": if (G.playing) { G.playing = false; G.pos = 0; G.pv++; } return;
+  case "ai": if (p[1] === "got") gotAI(G, value); else if (p[1] === "still") { if (G.asking) tell(G, "Still " + (G.asking.kind === "pull" ? "downloading." : G.asking.kind === "check" ? "checking." : "writing.")); } else ai(G, p[1], value, vals); return;
+  case "stopai": if (G.asking) { var f = G.asking.from; G.asking = null; out(G, { unai: true }); go(G, f); tell(G, "Stopped."); } return;
   case "undo": undo(G, "undo", "redo", "undo"); return; case "quit": out(G, { quit: true }); return;
   case "w": if (p[1] === "go") writeIt(G, vals); else { G.want[p[1]] = value; save(G); G.pv++; } return;
   case "t": takeText(G, vals, p[1] === "new"); return;
@@ -181,7 +246,7 @@ function act0(G, a, value, vals) {
     if (p[1] === "back") { if (!G.gone) return; G.songs.splice(G.gone.i, 0, G.gone.s); G.cur = G.mine = G.gone.i; G.gone = null; G.undo = []; G.redo = []; save(G); G.pv++; focus(G, "mine"); return; } if (!m) return;
     if (p[1] === "open") { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); go(G, "lyrics"); focus(G, "lines"); tell(G, m.title + " is open."); } else if (p[1] === "double") { if (add(G, clone(m))) { G.mine = G.cur; G.pv++; focus(G, "mine"); } }
     else if (p[1] === "delete") { if (G.sure !== i) { G.sure = i; G.pv++; tell(G, "Press the button again to delete " + m.title + "."); return; } G.sure = null; stop(G); G.songs.splice(i, 1); G.gone = { s: m, i: i }; G.cur = clamp(G.cur > i ? G.cur - 1 : G.cur, G.songs.length ? 0 : -1, G.songs.length - 1); G.undo = []; G.redo = []; G.at = 0; save(G); G.pv++; blip(G, "gone"); if (G.songs.length) focus(G, "mine"); tell(G, "Deleted " + m.title + ". The button Bring back undoes it."); } return; }
-  case "set": { var q = p[1]; if (!(q in DEFAULTS)) return; G.S[q] = typeof DEFAULTS[q] === "number" ? num : typeof DEFAULTS[q] === "boolean" ? !!value : value; save(G); G.pv++; if (q === "volume") out(G, { volume: true }); return; }
+  case "set": { var q = p[1]; if (!(q in DEFAULTS)) return; if (q === "aiModel") value = one(SSA.MODELS, value, DEFAULTS.aiModel); if (q === "ai" && !(value === "claude" || value === "local" && G.plat.local)) value = "off"; G.S[q] = typeof DEFAULTS[q] === "number" ? num : typeof DEFAULTS[q] === "boolean" ? !!value : value; save(G); G.pv++; if (q === "volume") out(G, { volume: true }); return; }
   }
 }
 function lyric(G, what, value, vals) {
@@ -213,6 +278,7 @@ function zoneKey(G, zone, k) {
 }
 function key0(G, k, zone) {
   var v = view(G), S = G.S; if (zone && !v.items.some(function (i) { return i.t === "zone" && i.id === zone; })) zone = null;
+  if (G.asking) { if (k === "escape") { act0(G, "stopai"); return true; } return false; }
   if (G.making) { if (k === "escape") { act0(G, "stopmaking"); return true; } return false; }
   if (zone && zoneKey(G, zone, k)) return true;
   if (k === "escape") { if (v.back) act0(G, v.back); else if (G.playing) { stop(G); G.pv++; } else return false; return true; }

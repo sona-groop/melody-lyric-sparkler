@@ -114,6 +114,6 @@ function read(text) {
 }
 function names(parts) { var many = {}, n = {}; parts.forEach(function (p) { many[p.t] = (many[p.t] || 0) + 1; }); return parts.map(function (p) { n[p.t] = (n[p.t] || 0) + 1; return PARTS[p.t] + (many[p.t] > 1 && p.t !== "chorus" ? " " + n[p.t] : ""); }); }
 function text(song) { var nm = names(song.parts); return song.title + "\n\n" + song.parts.map(function (p, i) { return "[" + nm[i] + "]\n" + p.lines.join("\n"); }).join("\n\n") + "\n"; }
-return { THEMES: THEMES, NAMED: NAMED, THINGS: THINGS, PARTS: PARTS, MAXLINES: MAXLINES, dice: dice, clean: clean, pair: pair, write: write, another: another, ideas: ideas, read: read, names: names, text: text };
+return { THEMES: THEMES, NAMED: NAMED, THINGS: THINGS, PARTS: PARTS, MAXLINES: MAXLINES, dice: dice, clean: clean, pair: pair, write: write, another: another, ideas: ideas, read: read, headOf: headOf, names: names, text: text };
 })();
 if (typeof module !== "undefined") module.exports = SSL;

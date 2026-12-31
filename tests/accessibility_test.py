@@ -87,6 +87,8 @@ for _ in range(100):
     if "Making" not in names() and "Music" not in names(): break
 must(names().startswith("One two three four"), "the song page: " + names()); must(heard and "Stop" in heard[-1][1], "the focus is on Stop: %s" % heard); heard.clear(); settle(1.5); must(not heard, "nothing jumps while it plays: %s" % heard); press("p", 0.6); tabs("Song")
 for k, t in (("s", "Save"),): press(k, 0.8); must(t in names(), names()); tabs("Save"); press("Escape", 0.6)
+press("Escape", 0.6); press("3", 0.8); h = [t for t in walk(frame(), []) if t[4]]; must("AI helper" in names() and h and h[0][1].startswith("What is the song about"), "the AI page: %s %s" % (names(), h)); tabs("AI helper"); press("Escape", 0.6)
+press("l", 0.8); press("h", 0.8); must("Ask an AI" in names(), names()); tabs("AI, change"); press("Escape", 0.6)
 press("Escape", 0.6); press("o", 0.8); must("My songs" in names(), names()); tabs("My songs"); press("Escape", 0.6); press("F1", 0.8); must("Help" in names(), names()); tabs("Help"); press("Escape", 0.6)
 app.terminate(); log = open(T + "/log").read(); must("JS ERROR" not in log and "CRITICAL" not in log, "errors: " + log[-600:]); launcher.terminate()
 print("%d checks, %d not ok" % (n, len(bad))); sys.exit(1 if bad else 0)

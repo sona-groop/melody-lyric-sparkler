@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Song Spark for Windows: shows the app (www) in a window that NVDA, JAWS and Narrator can read, and gives
-// it the clipboard and the Music folder. It never uses the internet. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+// it the clipboard and the Music folder. The page itself never uses the internet; this file
+// takes what you ask an AI to it. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
-const { app, BrowserWindow, Menu, ipcMain, session, clipboard } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, session, clipboard, safeStorage } = require("electron");
 const path = require("path"), fs = require("fs");
 if (!app.requestSingleInstanceLock()) app.quit();
 // Tests only (never set on a real computer): no sound is heard, no speech, and a self-test.
 const TEST = process.env.BP_TEST === "1";
 if (TEST) { app.commandLine.appendSwitch("mute-audio"); app.commandLine.appendSwitch("disable-speech-api"); }
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-let win = null;
+const TEST_AI = TEST && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BP_AI_URL || "") ? process.env.BP_AI_URL : "";
+let win = null, asking = null;
+// The key for Claude: in a file of its own, locked by Windows for your account.
+const keyFile = () => path.join(app.getPath("userData"), "ai-key");
+const lock = k => TEST ? Buffer.from(k) : safeStorage.encryptString(k), unlock = b => TEST ? b.toString() : safeStorage.decryptString(b);
+ipcMain.on("hasKey", e => { e.returnValue = fs.existsSync(keyFile()); });
+ipcMain.on("testAI", e => { e.returnValue = !!TEST_AI; });
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 ipcMain.on("reader", e => { e.returnValue = app.accessibilitySupportEnabled; });
 ipcMain.on("test", e => { e.returnValue = TEST; });
@@ -23,6 +30,16 @@ const methods = {
     let file = a.name; for (let i = 2; fs.existsSync(path.join(dir, file)); i++) file = m[1] + " " + i + "." + m[2];
     fs.writeFileSync(path.join(dir, file), a.bytes, { flag: "wx" }); return file;
   },
+  keyKeep: a => { const k = String(a.key || ""); if (!k) { fs.rmSync(keyFile(), { force: true }); return true; } if (!/^[\x21-\x7e]{20,300}$/.test(k) || (!TEST && !safeStorage.isEncryptionAvailable())) throw new Error("not kept"); fs.writeFileSync(keyFile(), lock(k), { mode: 0o600 }); return true; },
+  // One request to Claude, or to Ollama on this computer, and to nowhere else. The key only goes to Claude.
+  ai: async q => {
+    const base = { claude: "https://api.anthropic.com", local: "http://127.0.0.1:11434" }[q.to]; if (!base || !/^\/(v1|api)\/[a-z]+(\?limit=\d+)?$/.test(q.path) || !/^(GET|POST)$/.test(q.method)) throw new Error("unknown");
+    const head = { "content-type": "application/json" }; if (q.to === "claude") { try { head["x-api-key"] = unlock(fs.readFileSync(keyFile())); } catch (e) { return { error: "nokey" }; } head["anthropic-version"] = "2026-10-21"; if (q.beta) head["anthropic-beta"] = String(q.beta); }
+    if (asking) asking.abort(); const ctl = asking = new AbortController(); let slow = false; const t = setTimeout(() => { slow = true; ctl.abort(); }, Math.min(7200, Math.max(5, +q.secs || 60)) * 1000);
+    try { const r = await session.fromPartition("ai").fetch((TEST_AI || base) + q.path, { method: q.method, headers: head, body: q.body ? JSON.stringify(q.body) : undefined, signal: ctl.signal, redirect: "error", credentials: "omit" }); return { status: r.status, text: (await r.text()).slice(0, 4000000) }; }
+    catch (e) { return { error: slow ? "slow" : "offline" }; } finally { clearTimeout(t); if (asking === ctl) asking = null; }
+  },
+  aiStop: () => { if (asking) asking.abort(); return true; },
   shot: async a => { if (!TEST || !process.env.BP_SHOTS || !/^[\w-]+$/.test(a.name || "")) return false; const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(process.env.BP_SHOTS, a.name + ".png"), img.toPNG()); return true; }
 };
 ipcMain.handle("host", (_e, method, args) => { const f = Object.prototype.hasOwnProperty.call(methods, method) ? methods[method] : null; if (!f) throw new Error("unknown"); return f(args || {}); });

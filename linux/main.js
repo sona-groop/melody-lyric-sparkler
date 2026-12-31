@@ -15,14 +15,19 @@ const HERE = GLib.path_get_dirname(System.programPath || System.programInvocatio
 const WWW = GLib.build_filenamev([HERE, "..", "www"]);
 const SILENT = !!GLib.getenv("BP_SILENT");   // tests: no speech, and every sound goes to a silent output
 function readText(path) { const [, bytes] = GLib.file_get_contents(path); return new TextDecoder().decode(bytes); }
-const { SST, CSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "tune.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SS })");
+const { SST, CSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "tune.js", "ai.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SS })");
 
 // ---- Files
-const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), "song-spark"]), SAVE = GLib.build_filenamev([CONFIG_DIR, "save.json"]);
+const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), "song-spark"]), SAVE = GLib.build_filenamev([CONFIG_DIR, "save.json"]), KEYFILE = GLib.build_filenamev([CONFIG_DIR, "ai-key"]);
 const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), "song-spark", String(new Gio.Credentials().get_unix_pid())]);
 const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.build_filenamev([GLib.get_home_dir(), "Music"]), "Song Spark"]);
 function loadSave() { try { return JSON.parse(readText(SAVE)); } catch (e) { return null; } }
 function writeSave(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(SAVE + ".new", JSON.stringify(v)); GLib.rename(SAVE + ".new", SAVE); } catch (e) { logError(e, "not saved"); } }
+// The key for the AI has a file of its own that only you can read. It is not in the save file.
+function writeKey(k) {
+  const f = Gio.File.new_for_path(KEYFILE); if (!k) { try { f.delete(null); } catch (e) { /* there is none */ } return; } GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
+  const s = f.replace(null, false, Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null); s.write_all(new TextEncoder().encode(k + "\n"), null); s.close(null); GLib.chmod(KEYFILE, 0o600);
+}
 function screenReaderRunning() { try { const [, out] = GLib.spawn_command_line_sync("pgrep -f -i -c /linda-|orca"); return parseInt(new TextDecoder().decode(out), 10) > 0; } catch (e) { return false; } }
 
 // ---- Speaking: through your screen reader, or with the computer's own voice
@@ -102,7 +107,7 @@ const KEYS = { Up: "up", Down: "down", Left: "left", Right: "right", KP_Up: "up"
 class Win {
   constructor(app) {
     this.reader = !SILENT && screenReaderRunning();
-    this.G = SS.newApp(loadSave(), { name: "linux", canQuit: true, position: () => this.sounds.position(), saveTo: "The file goes in " + MUSIC_DIR + "." });
+    this.G = SS.newApp(loadSave(), { name: "linux", canQuit: true, local: true, hasKey: GLib.file_test(KEYFILE, GLib.FileTest.EXISTS), position: () => this.sounds.position(), saveTo: "The file goes in " + MUSIC_DIR + "." });
     this.speaker = new Speaker(); this.sounds = new Sounds(this); this.nodes = []; this.zones = {}; this.shape = ""; this.shownPv = 0; this.spoken = [];
     this.win = new Gtk.ApplicationWindow({ application: app, title: SS.NAME, default_width: 980, default_height: 860 });
     this.css = new Gtk.CssProvider(); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), this.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -139,6 +144,9 @@ class Win {
       if (e.play) this.sounds.play(e.play.from);
       if (e.once) this.sounds.once(SST.render(e.once));
       if (e.unmake) this.job = null;
+      if (e.key !== undefined) { try { writeKey(e.key); } catch (err) { logError(err, "key"); GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { this.run(SS.act(G, "ai:lost")); return false; }); } }
+      if (e.unai) this.stopAI();
+      if (e.ai) this.askAI(e.ai);
       if (e.make) this.makeSong(e.make);
       if (e.volume) this.sounds.loud(1);
       if (e.clip) Gtk.Clipboard.get_default(Gdk.Display.get_default()).set_text(e.clip, -1);
@@ -160,6 +168,15 @@ class Win {
       const pct = Math.floor(job.done() * 10) * 10; if (pct !== shown) { shown = pct; this.run(SS.act(this.G, "progress", pct)); } return true;
     });
   }
+  // The AI helper: a small program takes the request there, so the window and the screen reader go on working.
+  askAI(q) {
+    this.stopAI(); const done = r => { if (this.closed || this.ai !== me) return; this.stopAI(true); this.run(SS.act(this.G, "ai:got", Object.assign(r, { id: q.id }))); }, me = this.ai = { proc: null, tick: GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, q.secs > 1000 ? 60 : 15, () => { this.run(SS.act(this.G, "ai:still")); return true; }) };
+    try {
+      me.proc = Gio.Subprocess.new(["python3", GLib.build_filenamev([HERE, "ai_helper.py"]), KEYFILE], Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
+      me.proc.communicate_utf8_async(JSON.stringify(q), null, (p, res) => { let r; try { r = JSON.parse(p.communicate_utf8_finish(res)[1]); } catch (e) { r = { error: "offline" }; } done(r); });
+    } catch (e) { logError(e, "ai"); GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { done({ error: "offline" }); return false; }); }
+  }
+  stopAI(over) { const a = this.ai; this.ai = null; if (!a) return; GLib.source_remove(a.tick); if (!over && a.proc) a.proc.force_exit(); }
   act(a, value, fromRow) {
     this.run(SS.act(this.G, a, value, this.values()), fromRow);
   }
@@ -206,10 +223,10 @@ class Win {
       const row = new Gtk.Box({ spacing: 8 }), c = new Gtk.ComboBoxText({ hexpand: true }), l = new Gtk.Label({ label: it.label + ":", xalign: 0 }); l.set_mnemonic_widget(c); this.name(c, it.label);
       c.connect("changed", () => { if (!this.filling) this.act(it.act, c.get_active_id()); }); row.pack_start(l, false, false, 0); row.pack_start(c, true, true, 0); n.w = row; n.f = c;
     } else if (it.t === "entry") {
-      const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 }), e = new Gtk.Entry({ max_length: it.long ? 160 : 60, text: it.value || "" }), l = new Gtk.Label({ label: it.label, xalign: 0 }); l.set_mnemonic_widget(e); this.name(e, it.label); e.connect("activate", () => { if (it.submit) this.act(it.submit); else this.win.child_focus(Gtk.DirectionType.TAB_FORWARD); }); row.add(l); row.add(e); n.w = row; n.f = n.entry = e; n.given = it.value || "";
+      const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 }), e = new Gtk.Entry({ max_length: it.secret ? 300 : it.long ? 160 : 60, text: it.value || "" }), l = new Gtk.Label({ label: it.label, xalign: 0 }); l.set_mnemonic_widget(e); this.name(e, it.label); if (it.secret) { e.set_visibility(false); e.set_input_purpose(Gtk.InputPurpose.PASSWORD); } e.connect("activate", () => { if (it.submit) this.act(it.submit); else this.win.child_focus(Gtk.DirectionType.TAB_FORWARD); }); row.add(l); row.add(e); n.w = row; n.f = n.entry = e; n.given = it.value || "";
     } else if (it.t === "area") {
       // Tab leaves the box, it does not write a tab. The label is read by the screen reader.
-      const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 }), e = new Gtk.TextView({ accepts_tab: false, wrap_mode: Gtk.WrapMode.WORD_CHAR, left_margin: 8, right_margin: 8, top_margin: 8, bottom_margin: 8 }), l = new Gtk.Label({ label: it.label, xalign: 0 }), box = new Gtk.ScrolledWindow({ min_content_height: 320, shadow_type: Gtk.ShadowType.IN });
+      const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 }), e = new Gtk.TextView({ accepts_tab: false, wrap_mode: Gtk.WrapMode.WORD_CHAR, left_margin: 8, right_margin: 8, top_margin: 8, bottom_margin: 8 }), l = new Gtk.Label({ label: it.label, xalign: 0 }), box = new Gtk.ScrolledWindow({ min_content_height: it.small ? 130 : 320, shadow_type: Gtk.ShadowType.IN });
       l.set_mnemonic_widget(e); this.name(e, it.label); e.get_buffer().set_text(it.value || "", -1); e.get_buffer().place_cursor(e.get_buffer().get_start_iter()); box.add(e); row.add(l); row.add(box); n.w = row; n.f = n.area = e; n.given = it.value || "";
     } else if (it.t === "zone") { const g = new Gtk.Grid({ column_spacing: 6, row_spacing: 6, column_homogeneous: true }); this.name(g, it.label); n.w = g; this.zones[it.id] = { grid: g, cells: [] }; }
     else if (it.t === "row") { const g = new Gtk.Grid({ column_spacing: 6, row_spacing: 6 }); this.name(g, it.label); n.w = g; n.row = it.items.map((b, k) => { const x = new Gtk.Button({ label: b.label, can_focus: k === 0 }); x._row = n; x.connect("clicked", () => { x.set_can_focus(true); this.act(b.act, undefined, true); }); this.name(x, b.label); g.attach(x, k % 5, Math.floor(k / 5), 1, 1); return x; }); }
@@ -253,7 +270,7 @@ class Win {
     if (!w) return; const c = w._cell; if (c && !this.filling) { SS.landed(this.G, c.zone, c.i); }
     if (this.quiet) return; let node = w; while (node && !(node instanceof Gtk.ComboBoxText) && node.get_parent && !(node.get_parent() instanceof Gtk.Box) && node.get_parent()) node = node.get_parent(); if (node instanceof Gtk.ComboBoxText) w = node;
     w = w.get_ancestor(Gtk.ComboBoxText) || w;   // in a list, GTK gives the focus to a nameless button inside it
-    const acc = w.get_accessible(); let t = acc ? Atk.Object.prototype.get_name.call(acc) || "" : ""; if (w instanceof Gtk.CheckButton) t += w.get_active() ? ", on" : ", off"; if (w instanceof Gtk.ComboBoxText) t += ", " + (w.get_active_text() || ""); if (w instanceof Gtk.Entry) t += ", " + (w.get_text() || "empty"); if (w instanceof Gtk.TextView) t += ", " + ((w.get_buffer().text || "").split("\n")[0] || "empty");
+    const acc = w.get_accessible(); let t = acc ? Atk.Object.prototype.get_name.call(acc) || "" : ""; if (w instanceof Gtk.CheckButton) t += w.get_active() ? ", on" : ", off"; if (w instanceof Gtk.ComboBoxText) t += ", " + (w.get_active_text() || ""); if (w instanceof Gtk.Entry) t += ", " + (w.get_text() ? w.get_visibility() ? w.get_text() : "filled in, not shown" : "empty"); if (w instanceof Gtk.TextView) t += ", " + ((w.get_buffer().text || "").split("\n")[0] || "empty");
     if (!t) return; if (this.sounds.cur) this.duck(t); if (this.mode() === "voice") this.speak(t, !this.said);
   }
   // The line that is sung now is marked in the picture.
@@ -271,7 +288,7 @@ class Win {
     if (!cell && /^(enter|space)$/.test(k)) return false;   // these press the button
     const evs = SS.key(this.G, k, cell ? cell.zone : null); if (!evs) return false; this.run(evs); return true;
   }
-  quit() { if (this.closed) return; this.closed = true; if (this.beat) GLib.source_remove(this.beat); if (this.ducked) GLib.source_remove(this.ducked); this.sounds.close(); this.speaker.close(); writeSave(this.G.store); this.win.destroy(); }
+  quit() { if (this.closed) return; this.closed = true; this.stopAI(); if (this.beat) GLib.source_remove(this.beat); if (this.ducked) GLib.source_remove(this.ducked); this.sounds.close(); this.speaker.close(); writeSave(this.G.store); this.win.destroy(); }
 }
 
 // A check for tests: makes lyrics, changes them, makes the song, plays and saves it, through the window's own buttons and keys.
@@ -288,8 +305,20 @@ async function selfTest(w) {
   click(/^S\. Save/); for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); await pause(400); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } const names = []; { const e = Gio.File.new_for_path(MUSIC_DIR).enumerate_children("standard::name,standard::size", 0, null); let i; while ((i = e.next_file(null))) names.push([i.get_name(), i.get_size()]); } must(names.length === 3 && names.some(x => /\.wav$/.test(x[0]) && x[1] > 1e7), "real files: " + names); await shot("k8-save");
   w.press("escape"); w.press("escape"); must(w.shownId === "home", "home: " + w.shownId); click(/^2\./); const area = w.nodes.find(n => n.area).area; area.get_buffer().set_text("Carol and Josh went down to the sea\nThey sang to the fish and the fish sang to me\n\nSing it again\nUnder the rain\n\nThe boat was too small and the waves were too tall\nBut nobody minded the water at all\n\nSing it again\nUnder the rain", -1); await shot("k9-write"); click(/^Use these words/); must(SS.song(G).parts.map(p => p.t).join() === "verse,chorus,verse,chorus", "finds the chorus"); must(SS.song(G).title === "Sing it again", "its name");
   for (const a of ["all", "mine", "settings", "help"]) { w.act("page:" + a); await shot("k10-" + a); } w.act("page:settings"); w.act("set:contrast", true); w.act("set:large", true); await shot("k11-contrast"); w.act("page:music"); click(/^P\. Make/); await pause(30); if (G.making) { click(/^Stop/); must(!G.making && w.shownId === "music", "stopped"); await pause(200); must(!G.ready, "nothing is made"); }
-  must(JSON.parse(readText(SAVE)).songs.length === 2, "saved songs"); must(w.spoken.some(t => /^Verse 1/.test(t)), "the voice says the lines");
+  if (GLib.getenv("BP_AI_URL")) await aiTest(w, { must, pause, shot, label, text, click });
+  must(JSON.parse(readText(SAVE)).songs.length === (GLib.getenv("BP_AI_URL") ? 5 : 2), "saved songs"); must(w.spoken.some(t => /^Verse 1/.test(t)), "the voice says the lines");
   print("SELFTEST OK 2 songs, made in " + secs.toFixed(1) + " seconds, " + w.spoken.length + " lines spoken"); w.quit();
+}
+// The AI helper, with a pretend AI on this computer (tests/fake_ai.py).
+async function aiTest(w, { must, pause, shot, label, text, click }) {
+  const G = w.G, area = () => w.nodes.find(n => n.area).area.get_buffer(), said = re => w.spoken.slice(-6).some(t => re.test(t)), wait = async () => { for (let i = 0; i < 200 && G.asking; i++) await pause(50); must(!G.asking, "an answer in time"); await pause(60); };
+  w.act("page:home"); click(/^3\./); must(w.shownId === "ai", "the AI page"); await shot("k12-ai"); area().set_text("Fishing with my grandpa", -1); click(/^Copy the request/); must(w.shownId === "aipaste", "paste page"); await shot("k13-paste"); area().set_text("Hello! Sure.\n\nTitle: Blue Boat\nStyle: folk\n\n[Verse]\nOne little boat upon the bay\nIt rocked and rolled and sailed away\n\n[Chorus]\nBlue boat, blue boat, carry me\nOver the water, over the sea", -1); click(/^Use this song/); must(w.shownId === "lyrics" && SS.song(G).title === "Blue Boat" && SS.song(G).M.style === "folk", "a pasted answer: " + SS.song(G).title);
+  w.act("page:aiset"); w.nodes[0].f.set_active_id("claude"); let key = w.nodes.find(n => n.entry).entry; must(!key.get_visibility(), "the key is not shown"); key.set_text("sk-ant-wrong-0123456789"); click(/^Keep this key/); must(w.shownId === "asking", "it checks"); await wait(); must(said(/did not accept the key/), "a wrong key: " + w.spoken.slice(-3)); await shot("k14-set"); must(!GLib.file_test(KEYFILE, GLib.FileTest.EXISTS) && w.shownId === "aiset", "a wrong key is not kept");
+  w.nodes.find(n => n.entry).entry.set_text("sk-ant-test-0123456789abcdef"); click(/^Keep this key/); await wait(); must(said(/It works/), "the right key"); must(!/sk-ant/.test(readText(SAVE)), "the key is not in the save file"); const mode = Gio.File.new_for_path(KEYFILE).query_info("unix::mode", 0, null).get_attribute_uint32("unix::mode") & 0o777; must(mode === 0o600, "only you can read the key: " + mode.toString(8)); must(!w.spoken.some(t => /sk-ant/.test(t)), "the key is never spoken");
+  w.act("page:ai"); must(area().text === "Fishing with my grandpa", "what I asked is still there"); let beats = 0; const beat = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => { beats++; return true; }); click(/^Write the lyrics/); must(w.shownId === "asking", "asking"); await shot("k15-asking"); await wait(); GLib.source_remove(beat); must(beats > 5, "the window goes on working"); must(w.shownId === "lyrics" && SS.song(G).title === "Fishing with Grandpa" && SS.song(G).M.style === "country" && SS.song(G).parts.map(p => p.t).join() === "verse,chorus,verse,chorus", "a song from the AI: " + text()); must(!/Would you|Here is/.test(text()) && /^Verse 1\. Grandpa woke/.test(label()), "on its first line: " + label());
+  click(/^H\. /); area().set_text("a wet cat", -1); click(/^Change the lyrics/); await wait(); must(/big wet cat/.test(text()) && w.shownId === "lyrics", "changed"); w.press("ctrl+z"); must(/old gray cat/.test(text()), "and back"); w.press("enter"); click(/^Ask the AI for lines/); await wait(); must(w.shownId === "line" && label() === "We laughed until the morning light", "lines: " + label()); await shot("k16-lines"); w.press("down"); w.press("enter"); must(w.nodes[0].entry.get_text() === "The stars were singing through the night", "in the box: " + w.nodes[0].entry.get_text()); w.press("escape");
+  for (const [t, re] of [["BROKE", /no credit/], ["REFUSE", /did not want/]]) { w.act("page:ai"); area().set_text(t, -1); click(/^Write the lyrics/); await wait(); must(w.shownId === "ai" && said(re), t + ": " + w.spoken.slice(-2)); } area().set_text("SLOW", -1); click(/^Write the lyrics/); await pause(100); const proc = w.ai.proc; w.press("escape"); must(!w.ai && w.shownId === "ai", "stopped"); await pause(200); must(proc.get_if_signaled(), "the helper is gone");
+  w.act("page:aiset"); click(/^Forget my key/); must(!GLib.file_test(KEYFILE, GLib.FileTest.EXISTS), "forgotten"); w.nodes[0].f.set_active_id("local"); click(/^Check that it works/); await wait(); must(G.S.aiLocal === "tiny:1b", "the model of Ollama: " + G.S.aiLocal); await shot("k17-local"); w.act("page:ai"); area().set_text("my dog", -1); click(/^Write the lyrics/); await wait(); must(w.shownId === "lyrics" && SS.song(G).title === "Fishing with Grandpa 2", "from Ollama: " + SS.song(G).title);
 }
 const app = new Gtk.Application({ application_id: APP_ID, flags: Gio.ApplicationFlags.FLAGS_NONE });
 let main = null;
