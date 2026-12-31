@@ -32,7 +32,11 @@ Read what an AI wrote before you share it. It can make mistakes, or write a line
 
 ## Step 2: the music
 
-- **13 styles**: pop, ballad, country, folk, rock, gospel, dance, soul, jazz swing, reggae, waltz, lullaby, and sad.
+- **Any genre of music**: choose from 114 genres, from Afrobeat to worship, with blues, metal, bluegrass, salsa, rap, techno,
+  Celtic, Bollywood, classical and many more. Or type any name in the box under the list, such as zydeco or drill.
+- **Mix genres**: type country rap or Celtic punk. The last word gives the beat, the first word gives the players. Words such as
+  slow, happy, acoustic or electronic change the sound, and so do instruments, such as flute jazz. The app says what it made of
+  the name. When it does not know a name, it says so and makes up a sound for it.
 - **Who sings**: one of five built-in singers, Chiaki with her real voice, or you. See below.
 - The strong parts of your words fall on the strong beats, and each verse has the same tune, like a real song.
 - **Another tune** gives the same words new music. Choose the speed, the key, and how loud the band is.
@@ -61,6 +65,9 @@ file `terms.txt` and are at https://huggingface.co/chiakic/chiaki-diffsinger. Yo
 also to sell them. When you share one, write: `Vocal: CHiAKi (DiffSinger)`. You may not use her to pretend to be somebody.
 
 ## Good to know
+
+The band is made by the computer. A genre gets its beat, its chords, its scale and its kind of instruments, but not the finest
+details of real players from that tradition. Some fast genres, such as punk and drum and bass, count their beats in half time.
 
 Without an AI, the lyrics are put together from lines that were written for this app. The built-in singers are made
 from numbers, not from recordings. In our tests, a speech recognizer
