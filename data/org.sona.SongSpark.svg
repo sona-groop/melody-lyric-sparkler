@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Song Spark</title>
+  <!-- Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0-or-later -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#0f4a54"/>
+  <path d="M40 78 h84 M40 110 h64 M40 142 h50" stroke="#f4f1e4" stroke-width="12" stroke-linecap="round"/>
+  <path d="M128 190 V88 L206 70 V170" fill="none" stroke="#ffb84d" stroke-width="16" stroke-linejoin="round"/>
+  <ellipse cx="106" cy="192" rx="28" ry="21" fill="#ffb84d" transform="rotate(-18 106 192)"/>
+  <ellipse cx="184" cy="172" rx="28" ry="21" fill="#ffb84d" transform="rotate(-18 184 172)"/>
+  <path d="M206 22 l6 18 18 6 -18 6 -6 18 -6 -18 -18 -6 18 -6z" fill="#ff7a59"/>
+</svg>
