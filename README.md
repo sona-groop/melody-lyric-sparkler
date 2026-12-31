@@ -1,8 +1,9 @@
-# Song Shaker
+# Song Sparks
 
-Song Shaker was called Song Spark before version 1.2.0. It is the same app, and your songs are still there.
+Song Sparks was called Song Spark before version 1.2.0, and Song Shaker from 1.2.0 to 1.4.0. It is the same app, and your
+songs are still there.
 
-Make a whole song in one app. First the lyrics, then the music: Song Shaker writes a tune for your words, and a
+Make a whole song in one app. First the lyrics, then the music: Song Sparks writes a tune for your words, and a
 singer and a band perform it. Everything works with the keyboard, and everything on the screen is also spoken. Made
 for blind and sighted songwriters alike. For Windows, Linux and Android, and it also runs in a web browser.
 
@@ -11,7 +12,7 @@ for blind and sighted songwriters alike. For Windows, Linux and Android, and it 
 - **Make lyrics for me**: choose from 13 themes, such as love, faith, family, home, the open road, Christmas or a
   birthday. You can put in a name, a thing or a place of your own, and the line that comes back in the chorus.
 - **Write or paste my own lyrics**: verses, choruses and bridges are found by themselves, or you name them.
-- **Change them line by line**: every line can be changed, moved or taken away. Song Shaker gives you words that rhyme,
+- **Change them line by line**: every line can be changed, moved or taken away. Song Sparks gives you words that rhyme,
   whole lines that rhyme, and two other lines when you do not like these. You can hear one line sung. When you change a
   chorus, the other choruses change too.
 
@@ -20,7 +21,7 @@ for blind and sighted songwriters alike. For Windows, Linux and Android, and it 
 An AI can write the lyrics from what you say in your own words, change lyrics you have, or give you lines. It is off
 until you choose it. There are three ways:
 
-- **Any AI you already use**: Song Shaker copies a request. Paste it into the AI, and paste the answer back. This needs no
+- **Any AI you already use**: Song Sparks copies a request. Paste it into the AI, and paste the answer back. This needs no
   setup and works on every device.
 - **Claude, straight from the app**: with your own key from platform.claude.com. This uses the internet and costs money,
   usually a few cents for a song. A Claude subscription is not the same as a key. You choose the model; Claude Opus 5.6
@@ -89,7 +90,7 @@ On a phone, use the buttons.
 ## What speaks
 
 Your screen reader, or the computer's or phone's own voice, or nothing. Large text and high contrast are there too.
-Everything is saved by itself, and stays on your device. Song Shaker only uses the internet when you press the button that
+Everything is saved by itself, and stays on your device. Song Sparks only uses the internet when you press the button that
 downloads Chiaki, or a button that asks Claude. Then it sends what you typed for it, and the lyrics it must change, to Anthropic, the maker of Claude, which
 can keep requests for 30 days or more. Your key is kept on your device, apart from your songs: on Windows it is locked
 to your account, on Linux it is a file that only you can read, and on Android it is left out of backups. On the web page it
@@ -99,11 +100,11 @@ is kept in the browser, so do not use a key there on a computer you share.
 
 Every release has:
 
-- Windows: `SongShaker-Setup.exe`, or `SongShaker-Windows.zip`.
-- Linux: `SongShaker-Linux-Installer.sh`. Run `bash SongShaker-Linux-Installer.sh`. It works on Arch, Debian, Ubuntu,
+- Windows: `SongSparks-Setup.exe`, or `SongSparks-Windows.zip`.
+- Linux: `SongSparks-Linux-Installer.sh`. Run `bash SongSparks-Linux-Installer.sh`. It works on Arch, Debian, Ubuntu,
   Fedora and NixOS (Sona).
-- Android: `SongShaker.apk`.
-- Web: `SongShaker-Web.zip`. Unpack it, and open `index.html`.
+- Android: `SongSparks.apk`.
+- Web: `SongSparks-Web.zip`. Unpack it, and open `index.html`.
 
 ## Tests
 

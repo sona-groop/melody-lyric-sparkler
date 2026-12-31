@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker for Linux: GTK 3, run with GJS. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+// Song Sparks for Linux: GTK 3, run with GJS. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // The app itself (song.js), the lyrics, the tunes and the sounds are shared with Windows, Android and the web,
 // in ../www. This file shows the pages, plays with GStreamer, speaks, copies and saves.
 imports.gi.versions.Gtk = "3.0";
@@ -10,7 +10,7 @@ const System = imports.system;
 let Gst = null;
 try { imports.gi.versions.Gst = "1.0"; Gst = imports.gi.Gst; Gst.init(null); } catch (e) { Gst = null; }
 
-const APP_ID = "org.sona.SongShaker";
+const APP_ID = "org.sona.SongSparks";
 const HERE = GLib.path_get_dirname(System.programPath || System.programInvocationName);
 const WWW = GLib.build_filenamev([HERE, "..", "www"]);
 const SILENT = !!GLib.getenv("BP_SILENT");   // tests: no speech, and every sound goes to a silent output
@@ -20,13 +20,14 @@ const { SST, CSY, SSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "th
 // ---- Files
 // The app was called Song Spark before 1.2.0. Your songs and settings stay in that folder.
 const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), "song-spark"]), SAVE = GLib.build_filenamev([CONFIG_DIR, "save.json"]), KEYFILE = GLib.build_filenamev([CONFIG_DIR, "ai-key"]);
-const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), "song-shaker", String(new Gio.Credentials().get_unix_pid())]);
-const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.build_filenamev([GLib.get_home_dir(), "Music"]), "Song Shaker"]);
+const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), "song-sparks", String(new Gio.Credentials().get_unix_pid())]);
+const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.build_filenamev([GLib.get_home_dir(), "Music"]), "Song Sparks"]);
 function loadSave() { try { return JSON.parse(readText(SAVE)); } catch (e) { return null; } }
 function writeSave(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(SAVE + ".new", JSON.stringify(v)); GLib.rename(SAVE + ".new", SAVE); } catch (e) { logError(e, "not saved"); } }
 // The key for the AI has a file of its own that only you can read. It is not in the save file.
 // Your own recordings, and the singer Chiaki, each in a folder of their own.
-const DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), "song-shaker"]), VOICES = GLib.build_filenamev([DATA_DIR, "recordings"]), CHIAKI = GLib.build_filenamev([DATA_DIR, "chiaki-1.8.3"]), PYTHON = GLib.getenv("SONG_SHAKER_PYTHON") || "python3";
+// Recordings and Chiaki stay in the folder with the name of the app from 1.2.0 to 1.4.0.
+const DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), "song-shaker"]), VOICES = GLib.build_filenamev([DATA_DIR, "recordings"]), CHIAKI = GLib.build_filenamev([DATA_DIR, "chiaki-1.8.3"]), PYTHON = GLib.getenv("SONG_SPARKS_PYTHON") || "python3";
 const voiceFile = id => GLib.build_filenamev([VOICES, id + ".wav"]);
 function cleanVoices(keep) { try { const d = Gio.File.new_for_path(VOICES), l = d.enumerate_children("standard::name", 0, null); let i; while ((i = l.next_file(null))) { const n = i.get_name(); if (/^v[0-9a-z]+\.wav$/.test(n) && keep.indexOf(n.slice(0, -4)) < 0) d.get_child(n).delete(null); } } catch (e) { /* there are none */ } }
 function writeKey(k) {
@@ -273,7 +274,7 @@ class Win {
     let answer;
     try {
       GLib.mkdir_with_parents(MUSIC_DIR, 0o755); const dot = e.name.lastIndexOf("."), base = e.name.slice(0, dot), end = e.name.slice(dot); let file = e.name; for (let i = 2; GLib.file_test(GLib.build_filenamev([MUSIC_DIR, file]), GLib.FileTest.EXISTS); i++) file = base + " " + i + end;
-      GLib.file_set_contents(GLib.build_filenamev([MUSIC_DIR, file]), e.save === "wav" ? this.sounds.song : e.save === "mid" ? SST.midi(e.plan) : new TextEncoder().encode(e.text)); answer = "Saved as " + file + ", in the folder Song Shaker in your music folder.";
+      GLib.file_set_contents(GLib.build_filenamev([MUSIC_DIR, file]), e.save === "wav" ? this.sounds.song : e.save === "mid" ? SST.midi(e.plan) : new TextEncoder().encode(e.text)); answer = "Saved as " + file + ", in the folder Song Sparks in your music folder.";
     } catch (err) { logError(err, "save"); answer = "Sorry, the file could not be saved."; }
     this.run(SS.act(this.G, "saved", answer));
   }

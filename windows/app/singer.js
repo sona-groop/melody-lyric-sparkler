@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
-// Song Shaker for Windows: runs the models of the singer Chiaki, in a process of its own, only while she sings.
+// Song Sparks for Windows: runs the models of the singer Chiaki, in a process of its own, only while she sings.
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), { pathToFileURL } = require("url");
 const [dir, runner] = process.argv.slice(2), models = {}, kept = {}; let ort = null, emb = null;

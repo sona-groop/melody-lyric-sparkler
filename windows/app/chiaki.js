@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
-// Song Shaker for Windows: gets the singer Chiaki from the page of her makers, only when you ask for her.
+// Song Sparks for Windows: gets the singer Chiaki from the page of her makers, only when you ask for her.
 // The file must be exactly the one this app was tested with.
 "use strict";
 const { app, session, utilityProcess } = require("electron"), fs = require("fs"), path = require("path"), crypto = require("crypto"), zlib = require("zlib"), { pipeline } = require("stream/promises"), { Readable } = require("stream");
@@ -29,7 +29,7 @@ async function get(tell) {
 function stop() { const c = ctl; ctl = null; if (c) c.abort(); }
 function close() { const p = proc; proc = null; if (p) p.kill(); const w = waiting; waiting = {}; for (const n in w) w[n].no(new Error("stopped")); }
 function sing(q) {
-  if (!here()) throw new Error("not here"); if (!proc) { const p = proc = utilityProcess.fork(path.join(__dirname, "singer.js"), [dir(), RUNNER], { serviceName: "Song Shaker singer", stdio: "ignore" }); p.on("message", a => { const w = waiting[a.n]; delete waiting[a.n]; if (w) a.bad ? w.no(new Error(a.bad)) : w.yes(a.r); }); p.on("exit", () => { if (proc === p) close(); }); }
+  if (!here()) throw new Error("not here"); if (!proc) { const p = proc = utilityProcess.fork(path.join(__dirname, "singer.js"), [dir(), RUNNER], { serviceName: "Song Sparks singer", stdio: "ignore" }); p.on("message", a => { const w = waiting[a.n]; delete waiting[a.n]; if (w) a.bad ? w.no(new Error(a.bad)) : w.yes(a.r); }); p.on("exit", () => { if (proc === p) close(); }); }
   return new Promise((yes, no) => { const n = next++; waiting[n] = { yes, no }; proc.postMessage({ n, m: q.m, f: q.f, k: q.k }); });
 }
 module.exports = { here, get, stop, close, sing, drop: () => { close(); wipe(dir()); }, runs: () => fs.existsSync(RUNNER) };

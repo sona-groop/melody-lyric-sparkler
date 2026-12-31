@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker: notes, keys, chords, their names, and reading chords that are typed or pasted.
+// Song Sparks: notes, keys, chords, their names, and reading chords that are typed or pasted.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var CST = (function () {
 "use strict";
@@ -103,14 +103,14 @@ function readOne(w, beats) {
 }
 // Returns the chords, and the words it could not read.
 function read(text, beats) {
-  var out = { chords: [], bad: [], key: null, mode: null, tempo: null }, head = /^Song Shaker loop: .*?key ([A-G][#b]?) (major|minor|dorian|mixolydian), tempo (\d+)\.\s*/.exec(String(text));
+  var out = { chords: [], bad: [], key: null, mode: null, tempo: null }, head = /^Song Sparks loop: .*?key ([A-G][#b]?) (major|minor|dorian|mixolydian), tempo (\d+)\.\s*/.exec(String(text));
   if (head) { out.key = pcOf(head[1]); out.mode = head[2]; out.tempo = parseInt(head[3], 10); text = String(text).slice(head[0].length); }
   // Commas part the chords, except between the notes of your own chord.
   String(text).replace(/,(?![^{]*\})/g, " ").split(/[\s|;]+/).forEach(function (w) { if (!w || w === "-" || w === "–") return; var c = readOne(w, beats || 4); if (c) out.chords.push(c); else out.bad.push(w); });
   return out;
 }
 function write(chords, L) { var fl = flats(L.key, L.mode); return chords.map(function (c) { return sym(c, fl) + (c.beats === 4 ? "" : ":" + c.beats); }).join(" "); }
-function writeLoop(L, chords) { return "Song Shaker loop: " + L.name.replace(/[,.\n]/g, " ") + ", key " + noteName(L.key, flats(L.key, L.mode)) + " " + L.mode + ", tempo " + L.tempo + ". " + write(chords || L.chords, L); }
+function writeLoop(L, chords) { return "Song Sparks loop: " + L.name.replace(/[,.\n]/g, " ") + ", key " + noteName(L.key, flats(L.key, L.mode)) + " " + L.mode + ", tempo " + L.tempo + ". " + write(chords || L.chords, L); }
 // Ready-made loops are kept as numbers ("I V vi IV", "ii7:2"), so they fit in every key.
 function roman(text, key, beats) {
   return text.split(" ").map(function (w) {

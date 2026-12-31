@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker: what is asked of an AI helper, and how its answer becomes lyrics. This file only makes the text of a
+// Song Sparks: what is asked of an AI helper, and how its answer becomes lyrics. This file only makes the text of a
 // request and reads the text of an answer. The windows send it, and they keep the key: it never comes in here.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSA = (function () {
@@ -9,7 +9,7 @@ var MODELS = [["claude-opus-5-6", "Claude Opus 5.6, the best writer"], ["claude-
 var LOCAL = "llama3.2:3b";   // the one that is offered when Ollama has none yet, about 2 gigabytes
 var SHAPES = { short: "verse, chorus, verse, chorus", normal: "verse, chorus, verse, chorus, bridge, chorus", long: "verse, verse, chorus, verse, chorus, bridge, verse, chorus, chorus" };
 function rules() {
-  return "You write song lyrics for Song Shaker, an app that puts the words to music and lets a computer voice sing them.\n\n" +
+  return "You write song lyrics for Song Sparks, an app that puts the words to music and lets a computer voice sing them.\n\n" +
     "So that they sing well:\n- Every line has 6 to 12 syllables, and lines that rhyme have about the same length.\n- Lines rhyme in pairs: the first with the second, the third with the fourth.\n- A verse or a chorus has 4 lines, a bridge 2 or 4.\n- The chorus has the same words each time. Write it out in full each time.\n- Use everyday English words. Write numbers as words. No notes for the players, nothing in round brackets, and no section without words.\n- Write new words. Do not use lines from songs that exist.\n\n" +
     "Answer with the song and nothing else, in exactly this form:\nTitle: the name of the song\nStyle: the genre of the song in one to three words, such as pop, country, hip hop, reggae or any other genre\nTheme: the nearest one of " + SSL.THEMES.map(function (t) { return t.id; }).join(", ") + "\n\n[Verse]\nthe lines, one on each line\n\n[Chorus]\nthe lines\n\nThe names for the parts are [Verse], [Before the chorus], [Chorus], [Bridge] and [Ending].";
 }

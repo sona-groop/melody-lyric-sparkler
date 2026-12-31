@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker: every genre of music. The styles to choose from, and how any other name that someone types becomes a style.
+// Song Sparks: every genre of music. The styles to choose from, and how any other name that someone types becomes a style.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSG = (function () {
 "use strict";

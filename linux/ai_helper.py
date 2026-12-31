@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Song Shaker. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Song Sparks. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Takes one request for an AI helper to it, and brings the answer back, while the window goes on working.
 # The request comes in as JSON on standard input, and { status, text } or { error } goes out. It only talks to Claude
 # or to Ollama on this computer. The key is read from its own file, and is only ever sent to Claude.
@@ -31,7 +31,7 @@ def ask(q, keyfile):
     if os.environ.get("BP_SILENT") and os.environ.get("BP_AI_URL"):   # tests only: a pretend AI on this computer
         base = os.environ["BP_AI_URL"]
         assert base.startswith("http://127.0.0.1:")
-    head = {"Content-Type": "application/json", "User-Agent": "SongShaker"}
+    head = {"Content-Type": "application/json", "User-Agent": "SongSparks"}
     if to == "claude":
         try:
             with open(keyfile) as f:
