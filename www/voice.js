@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Sparks: the singers. A voice is made from numbers: the buzz of the vocal cords goes through five
+// Sparkling Song Studio: the singers. A voice is made from numbers: the buzz of the vocal cords goes through five
 // filters that move the way a mouth moves, and hiss makes the sounds like S and T. No recordings are used.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSV = (function () {

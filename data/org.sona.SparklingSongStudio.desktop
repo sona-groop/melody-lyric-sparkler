@@ -1,10 +1,10 @@
 # Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0-or-later
 [Desktop Entry]
 Type=Application
-Name=Song Sparks
+Name=Sparkling Song Studio
 Comment=Make lyrics, add the music, and hear your own song sung.
-Exec=song-sparks
-Icon=org.sona.SongSparks
+Exec=sparkling-song-studio
+Icon=org.sona.SparklingSongStudio
 Terminal=false
 Categories=AudioVideo;Audio;Music;
 Keywords=music;song;lyrics;songwriting;singing;tune;rhyme;MIDI;accessible;blind;

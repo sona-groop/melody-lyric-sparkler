@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Sparks: the band. Instruments, bass and drums, WAV files and MIDI files. No recordings are used.
+// Sparkling Song Studio: the band. Instruments, bass and drums, WAV files and MIDI files. No recordings are used.
 // Shared with Chord Snap. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var CSY = (function () {
 "use strict";
@@ -7,7 +7,7 @@ var RATE = 48000, TAU = Math.PI * 2, seed = 1;
 function noise() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; }
 var hz = function (n) { return 440 * Math.pow(2, (n - 69) / 12); };
 var INSTRUMENTS = [["piano", "Piano"], ["epiano", "Electric piano"], ["guitar", "Guitar"], ["organ", "Organ"], ["strings", "Strings"], ["pad", "Soft pad"], ["bells", "Bells"]];
-// More players, for all the genres of Song Sparks.
+// More players, for all the genres of Sparkling Song Studio.
 var MORE = [["nylon", "Spanish guitar"], ["dist", "Electric guitar with distortion"], ["clean", "Electric guitar"], ["banjo", "Banjo"], ["mandolin", "Mandolin"], ["harp", "Harp"], ["sitar", "Sitar"], ["koto", "Koto"], ["harpsichord", "Harpsichord"], ["fiddle", "Fiddle"], ["accordion", "Accordion"], ["brass", "Brass"], ["sax", "Saxophone"], ["choir", "Choir"], ["synth", "Synthesizer"], ["pluck", "Short synthesizer"], ["chip", "Game computer"], ["marimba", "Marimba"], ["steelpan", "Steel drums"], ["pipes", "Bagpipes"], ["upright", "Double bass"], ["synthbass", "Synthesizer bass"], ["sub", "Deep bass"]];
 // Adds a fading sine wave. A turning pair of numbers makes it, which is much faster than Math.sin.
 function sine(out, f, amp, fade, attack, phase) {

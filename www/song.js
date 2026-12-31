@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Sparks: the app itself. It says what is on every page and what every key does, and gives back what
+// Sparkling Song Studio: the app itself. It says what is on every page and what every key does, and gives back what
 // must be played, made or said. The windows for Linux, Windows, Android and the web only show it.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SS = (function () {
 "use strict";
-var VERSION = "1.5.0", NAME = "Song Sparks", MAX = 200;
+var VERSION = "1.6.0", NAME = "Sparkling Song Studio", MAX = 200;
 var clone = function (x) { return JSON.parse(JSON.stringify(x)); }, clamp = function (n, a, b) { return Math.max(a, Math.min(b, n)); }, plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); }, cap = function (s) { return s ? s[0].toUpperCase() + s.slice(1) : s; };
 var DEFAULTS = { talk: "auto", rate: 1, duck: true, volume: 80, large: false, contrast: false, ui: true, sayLines: true, guide: "voice", ai: "off", aiModel: SSA.MODELS[0][0], aiLocal: "" };
 var SINGERS = SSV.SINGERS.map(function (s) { return [s.id, s.name]; }).concat(SST.MORE.map(function (s) { return [s.id, s.name]; }), SST.NOBODY), SIZES = [["short", "Short: two verses, two choruses"], ["normal", "Normal: with a bridge"], ["long", "Long"]];
@@ -199,7 +199,7 @@ var own = function (g) { return g ? [["own", "My own: " + g]] : []; };
 var btn = function (label, act, key, main, desc) { return { t: "button", label: label, act: act, key: key || null, main: !!main, desc: desc || null }; };
 var choose = function (label, act, value, options) { return { t: "choose", label: label, act: act, value: value, options: options }; };
 var HELP = [
-  ["What Song Sparks does", "It makes a whole song with you. First the lyrics, then the music. The app writes a tune for your words, and a singer and a band perform it. You can save the song as a sound file."],
+  ["What Sparkling Song Studio does", "It makes a whole song with you. First the lyrics, then the music. The app writes a tune for your words, and a singer and a band perform it. You can save the song as a sound file."],
   ["Lyrics, made for you", "Choose what the song is about. You can put in a name, a thing or a place, and the line that comes back in the chorus. Then press Write the lyrics."],
   ["An AI helper", "You can also ask an AI to write the lyrics, to change them, or to give you lines. Say in your own words what the song is about. There are three ways. One: copy the request, paste it into any AI you use, and paste the answer back. That needs nothing. Two: Claude, on the internet, with a key of your own. A key comes from platform.claude.com, and Claude costs money, usually a few cents for a song. Three, on a computer: the free program Ollama from ollama.com. It works without the internet and is slower and simpler. Choose on the page Set up the AI."],
   ["What an AI gets", "Nothing, until you press a button that asks it. Then it gets what you typed for it, and the lyrics it must change. Claude is made by the company Anthropic, which can keep requests for 30 days or more. Your key stays on your device. An AI can make mistakes, or write a line that is like a song that exists, so read the lyrics before you share them."],
@@ -215,7 +215,7 @@ var HELP = [
   ["Save", "W on the Save page makes a WAV sound file. MIDI is for other music programs, with the tune, the words and the band. The lyrics can be saved as text."],
   ["Help the singer", "The singers say words the way a dictionary does. If a name or a word is sung wrong, write it the way it sounds. Lines of 6 to 12 syllables sing best."],
   ["Keys everywhere", "Escape goes back. F1 is help. F2 changes what speaks. F4 makes the music softer when something speaks. The letter at the start of a button presses that button."],
-  ["Whose song is it", "The lines that Song Sparks gives you were written for this app, and the tunes are made new. You may use the songs you make in any way you like. For words from an AI, the rules of that AI count too."]
+  ["Whose song is it", "The lines that Sparkling Song Studio gives you were written for this app, and the tunes are made new. You may use the songs you make in any way you like. For words from an AI, the rules of that AI count too."]
 ];
 function view(G) {
   var s = song(G), v = { id: G.page, title: "", lines: [], items: [], back: G.page === "home" ? null : "page:home" }, I = v.items, back = function (to, label) { v.back = to || "page:home"; I.push(btn(label || "Back", v.back)); }, playBtn = function () { return btn(G.playing ? "P. Stop" : "P. Play the song", "play", "p", true); };
@@ -236,7 +236,7 @@ function view(G) {
     v.title = "Ask an AI to change " + s.title; v.lines = ["You get the whole song back. Control Z brings the old lyrics back."]; I.push({ t: "area", id: "wish", small: true, label: "What must be different? Such as: make verse 2 happier", value: G.wish });
     if (ready(G)) I.push(btn("Change the lyrics", "ai:change", null, true)); I.push(btn("Copy the request, for any AI", "ai:copychange", null, !ready(G))); I.push(btn("Set up the AI", "page:aiset")); back("page:lyrics", "Back to the lyrics");
   } else if (G.page === "aipaste") {
-    v.title = "Paste the answer of the AI"; v.lines = ["Paste the whole answer. Song Sparks finds the song in it."]; I.push({ t: "area", id: "answer", label: "The answer", value: "" }); I.push(btn("Use this song", "ai:use", null, true)); if (G.pasteFor === "change" && s) back("page:aichange"); else back("page:ai");
+    v.title = "Paste the answer of the AI"; v.lines = ["Paste the whole answer. Sparkling Song Studio finds the song in it."]; I.push({ t: "area", id: "answer", label: "The answer", value: "" }); I.push(btn("Use this song", "ai:use", null, true)); if (G.pasteFor === "change" && s) back("page:aichange"); else back("page:ai");
   } else if (G.page === "aiset") {
     var C = G.S.ai === "claude", O = G.S.ai === "local"; v.title = "Set up the AI"; v.lines = ["You can always copy a request to any AI. Here you choose one that this app asks by itself."];
     I.push(choose("Which AI", "set:ai", G.S.ai, [["off", "None"], ["claude", "Claude, on the internet, with your own key"]].concat(G.plat.local ? [["local", "Ollama, free, on this computer"]] : [])));
@@ -391,7 +391,7 @@ function key0(G, k, zone, vals) {
   return false;
 }
 function run(G, f) { G.ev = []; var r = f(), ev = G.ev; G.ev = []; return r === false ? null : ev; }
-function start(G) { return run(G, function () { out(G, { recs: recs(G) }); if (G.first) tell(G, "Welcome to Song Sparks. First you make the lyrics, and then the app adds the music and sings your song. The first button makes lyrics for you. F1 is help."); }); }
+function start(G) { return run(G, function () { out(G, { recs: recs(G) }); if (G.first) tell(G, "Welcome to Sparkling Song Studio. First you make the lyrics, and then the app adds the music and sings your song. The first button makes lyrics for you. F1 is help."); }); }
 function act(G, a, value, vals) { return run(G, function () { act0(G, a, value, vals); }) || []; }
 function key(G, k, zone, vals) { return run(G, function () { return key0(G, k, zone, vals); }); }
 // The window asks which list must be focused, once.
