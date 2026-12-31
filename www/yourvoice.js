@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Melody Lyric Sparkler: your own voice. A line that you read aloud is laid on the clock of the song and moved to the notes
+// Melody Sparkler: your own voice. A line that you read aloud is laid on the clock of the song and moved to the notes
 // of the tune, and it stays your voice. A song that you sing is put on the beat. Nothing here uses the internet.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSY = (function () {

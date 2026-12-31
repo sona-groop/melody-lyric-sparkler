@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Melody Lyric Sparkler: the singer Chiaki, a voice made from recordings of a real one (CHiAKi, a DiffSinger voicebank,
+// Melody Sparkler: the singer Chiaki, a voice made from recordings of a real one (CHiAKi, a DiffSinger voicebank,
 // https://chiaki.ch). This file turns the notes and sounds of a line into what her models want. The window runs
 // the models: run(model, feeds, keep) gives back a promise of what comes out.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).

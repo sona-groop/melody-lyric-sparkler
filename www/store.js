@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Melody Lyric Sparkler for Windows, Android and a web browser: where the songs are kept. As many as the device has room for.
+// Melody Sparkler for Windows, Android and a web browser: where the songs are kept. As many as the device has room for.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
 // Every save goes to IndexedDB, which has room for as many songs as the disk. A small collection is also in localStorage, which

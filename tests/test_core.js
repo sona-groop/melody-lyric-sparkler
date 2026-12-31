@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Melody Lyric Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+// Melody Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Checks the words and rhymes, every pair of lines, the lyrics, the tunes in every style, the sound, the files, and
 // the pages, with many random songs and keys.   node tests/test_core.js
 // It runs in 4 parts at the same time; PART=0 to 3 runs only one.

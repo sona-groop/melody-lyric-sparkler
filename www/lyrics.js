@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Melody Lyric Sparkler: writes lyrics. Every pair of lines here was written for this app, and rhymes. The choices in
+// Melody Sparkler: writes lyrics. Every pair of lines here was written for this app, and rhymes. The choices in
 // { | } change from song to song, {n} is the name you give, and {d} is your own thing or place.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSL = (function () {
