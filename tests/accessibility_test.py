@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Melody Lyric Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Melody Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # The listener of accessibility-test.sh. Run it only through that script: it makes the private folders first.
 import os, subprocess, sys, time
 T, D = os.environ["TEST_DIR"], os.environ["DISPLAY"]
@@ -38,7 +38,7 @@ def settle(s=0.35):
 def x(*a): return subprocess.run(["xdotool", *a], capture_output=True, text=True).stdout.strip()
 win = ""
 for _ in range(60):
-    settle(0.2); win = x("search", "--onlyvisible", "--name", "Melody Lyric Sparkler").split("\n")[0]
+    settle(0.2); win = x("search", "--onlyvisible", "--name", "Melody Sparkler").split("\n")[0]
     if win: break
 assert win, "no window: " + open(T + "/log").read()[-500:]
 x("windowfocus", win); settle(1.5)

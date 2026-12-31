@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Melody Lyric Sparkler: every genre of music. The styles to choose from, and how any other name that someone types becomes a style.
+// Melody Sparkler: every genre of music. The styles to choose from, and how any other name that someone types becomes a style.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSG = (function () {
 "use strict";

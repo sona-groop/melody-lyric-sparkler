@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Melody Lyric Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3). */
+/* Melody Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3). */
 :root { --bg: #f3f7f7; --fg: #10262b; --card: #fff; --line: #0f5c66; --focus: #d5eef0; --ring: #b3400a; --soft: #41585d; --pick: #ffe2a8; }
 * { box-sizing: border-box; }
 html { font-size: 112.5%; }

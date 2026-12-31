@@ -1,9 +1,9 @@
-# Melody Lyric Sparkler
+# Melody Sparkler
 
 This app had other names before: Song Spark until version 1.1.0, Song Shaker until 1.4.0, Song Sparks in 1.5.0,
-and Sparkling Song Studio in 1.6.0. It is the same app, and your songs are still there.
+Sparkling Song Studio in 1.6.0, and Melody Lyric Sparkler until 1.8.0. It is the same app, and your songs are still there.
 
-Make a whole song in one app. First the lyrics, then the music: Melody Lyric Sparkler writes a tune for your words, and a
+Make a whole song in one app. First the lyrics, then the music: Melody Sparkler writes a tune for your words, and a
 singer and a band perform it. Everything works with the keyboard, and everything on the screen is also spoken. Made
 for blind and sighted songwriters alike. For Windows, Linux and Android, and it also runs in a web browser.
 
@@ -12,7 +12,7 @@ for blind and sighted songwriters alike. For Windows, Linux and Android, and it 
 - **Make lyrics for me**: choose from 13 themes, such as love, faith, family, home, the open road, Christmas or a
   birthday. You can put in a name, a thing or a place of your own, and the line that comes back in the chorus.
 - **Write or paste my own lyrics**: verses, choruses and bridges are found by themselves, or you name them.
-- **Change them line by line**: every line can be changed, moved or taken away. Melody Lyric Sparkler gives you words that rhyme,
+- **Change them line by line**: every line can be changed, moved or taken away. Melody Sparkler gives you words that rhyme,
   whole lines that rhyme, and two other lines when you do not like these. You can hear one line sung. When you change a
   chorus, the other choruses change too.
 
@@ -21,7 +21,7 @@ for blind and sighted songwriters alike. For Windows, Linux and Android, and it 
 An AI can write the lyrics from what you say in your own words, change lyrics you have, or give you lines. It is off
 until you choose it. There are three ways:
 
-- **Any AI you already use**: Melody Lyric Sparkler copies a request. Paste it into the AI, and paste the answer back. This needs no
+- **Any AI you already use**: Melody Sparkler copies a request. Paste it into the AI, and paste the answer back. This needs no
   setup and works on every device.
 - **Claude, straight from the app**: with your own key from platform.claude.com. This uses the internet and costs money,
   usually a few cents for a song. A Claude subscription is not the same as a key. You choose the model; Claude Opus 5.6
@@ -96,7 +96,7 @@ On a phone, use the buttons.
 ## What speaks
 
 Your screen reader, or the computer's or phone's own voice, or nothing. Large text and high contrast are there too.
-Everything is saved by itself, and stays on your device. Melody Lyric Sparkler only uses the internet when you press the button that
+Everything is saved by itself, and stays on your device. Melody Sparkler only uses the internet when you press the button that
 downloads Chiaki, or a button that asks Claude. Then it sends what you typed for it, and the lyrics it must change, to Anthropic, the maker of Claude, which
 can keep requests for 30 days or more. Your key is kept on your device, apart from your songs: on Windows it is locked
 to your account, on Linux it is a file that only you can read, and on Android it is left out of backups. On the web page it
@@ -106,11 +106,11 @@ is kept in the browser, so do not use a key there on a computer you share.
 
 Every release has:
 
-- Windows: `MelodyLyricSparkler-Setup.exe`, or `MelodyLyricSparkler-Windows.zip`.
-- Linux: `MelodyLyricSparkler-Linux-Installer.sh`. Run `bash MelodyLyricSparkler-Linux-Installer.sh`. It works on Arch, Debian, Ubuntu,
+- Windows: `MelodySparkler-Setup.exe`, or `MelodySparkler-Windows.zip`.
+- Linux: `MelodySparkler-Linux-Installer.sh`. Run `bash MelodySparkler-Linux-Installer.sh`. It works on Arch, Debian, Ubuntu,
   Fedora and NixOS (Sona).
-- Android: `MelodyLyricSparkler.apk`.
-- Web: `MelodyLyricSparkler-Web.zip`. Unpack it, and open `index.html`.
+- Android: `MelodySparkler.apk`.
+- Web: `MelodySparkler-Web.zip`. Unpack it, and open `index.html`.
 
 ## Tests
 

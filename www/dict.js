@@ -1,4 +1,4 @@
-// The CMU Pronouncing Dictionary, made smaller for Melody Lyric Sparkler: how English words sound.
+// The CMU Pronouncing Dictionary, made smaller for Melody Sparkler: how English words sound.
 // Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
