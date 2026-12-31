@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Sparkling Song Studio: gets the singer Chiaki, and runs her models. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Melody Lyric Sparkler: gets the singer Chiaki, and runs her models. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 #   singer_helper.py get FOLDER   downloads her there; says PCT n, then READY, or BAD and why
 #   singer_helper.py run FOLDER   reads one question on each line (a model and its numbers) and answers it
 # She comes from the page of her makers, and the file must be exactly the one this app was tested with.
@@ -38,7 +38,7 @@ def say(*words):
 
 def fetch(url, sha, path, tell=None):
     h, have = hashlib.sha256(), 0
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "SparklingSongStudio"}), timeout=60) as r, open(path, "wb") as f:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MelodyLyricSparkler"}), timeout=60) as r, open(path, "wb") as f:
         while True:
             b = r.read(1 << 18)
             if not b:

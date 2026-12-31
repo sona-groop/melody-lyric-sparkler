@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Sparkling Song Studio for Windows, Android and a web browser. The app itself (song.js), the lyrics,
+// Melody Lyric Sparkler for Windows, Android and a web browser. The app itself (song.js), the lyrics,
 // the tunes and the sounds are shared with Linux; this file shows the pages, plays, speaks, copies and saves.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
@@ -18,7 +18,7 @@ const host = (() => {
 const WINDOWS = host.platform === "windows", ANDROID = host.platform === "android", TEST = !!host.test;
 let stored = null; try { stored = JSON.parse(localStorage.getItem(KEY)); } catch (e) { stored = null; }
 const player = { cur: null, note: null, sound: null, buf: null, job: null };
-const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Sparkling Song Studio." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
+const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Melody Lyric Sparkler." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
 // The key for the AI is kept apart from the songs: by Windows or Android, or on a web page in this browser.
 const KEYNAME = "song-spark-ai-key"; plat.local = WINDOWS;
 plat.mic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.indexedDB); plat.neural = WINDOWS && !!host.chiaki && host.chiaki !== "never"; plat.chiaki = host.chiaki === "ready" ? "ready" : "none";

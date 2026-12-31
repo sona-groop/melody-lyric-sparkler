@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Sparkling Song Studio for Windows: shows the app (www) in a window that NVDA, JAWS and Narrator can read, and gives
+// Melody Lyric Sparkler for Windows: shows the app (www) in a window that NVDA, JAWS and Narrator can read, and gives
 // it the clipboard and the Music folder. The page itself never uses the internet; this file
 // takes what you ask an AI to it. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
@@ -27,10 +27,10 @@ ipcMain.on("test", e => { e.returnValue = TEST; });
 const methods = {
   quit: () => { app.quit(); return true; },
   clipWrite: async a => { await clipboard.writeText(String(a.text || "").slice(0, 20000)); return true; },
-  // Saves in Music, Sparkling Song Studio. A file that is there already is never replaced.
+  // Saves in Music, Melody Lyric Sparkler. A file that is there already is never replaced.
   save: a => {
     const m = /^([\w -]{1,60})\.(wav|mid|txt)$/.exec(a.name || ""); if (!m || !(a.bytes instanceof Uint8Array)) throw new Error("bad file");
-    const dir = path.join(app.getPath("music"), "Sparkling Song Studio"); fs.mkdirSync(dir, { recursive: true });
+    const dir = path.join(app.getPath("music"), "Melody Lyric Sparkler"); fs.mkdirSync(dir, { recursive: true });
     let file = a.name; for (let i = 2; fs.existsSync(path.join(dir, file)); i++) file = m[1] + " " + i + "." + m[2];
     fs.writeFileSync(path.join(dir, file), a.bytes, { flag: "wx" }); return file;
   },
@@ -50,7 +50,7 @@ const methods = {
   shot: async a => { if (!TEST || !process.env.BP_SHOTS || !/^[\w-]+$/.test(a.name || "")) return false; const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(process.env.BP_SHOTS, a.name + ".png"), img.toPNG()); return true; }
 };
 ipcMain.handle("host", (_e, method, args) => { const f = Object.prototype.hasOwnProperty.call(methods, method) ? methods[method] : null; if (!f) throw new Error("unknown"); return f(args || {}); });
-if (process.platform === "win32") app.setAppUserModelId("org.sona.SparklingSongStudio");
+if (process.platform === "win32") app.setAppUserModelId("org.sona.MelodyLyricSparkler");
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file|blob|data|devtools):/.test(d.url) }));
   // The microphone, and nothing else: no camera, no place.
@@ -60,7 +60,7 @@ app.whenReady().then(() => {
     { label: "&File", submenu: [{ role: "quit", label: "E&xit" }] },
     { label: "&View", submenu: [{ role: "zoomIn" }, { role: "zoomOut" }, { role: "resetZoom" }, { role: "togglefullscreen" }] }
   ]));
-  win = new BrowserWindow({ width: 1000, height: 860, title: "Sparkling Song Studio", icon: path.join(__dirname, "icon.ico"),
+  win = new BrowserWindow({ width: 1000, height: 860, title: "Melody Lyric Sparkler", icon: path.join(__dirname, "icon.ico"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", e => e.preventDefault());

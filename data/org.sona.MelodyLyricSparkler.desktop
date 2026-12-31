@@ -1,10 +1,10 @@
 # Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0-or-later
 [Desktop Entry]
 Type=Application
-Name=Sparkling Song Studio
+Name=Melody Lyric Sparkler
 Comment=Make lyrics, add the music, and hear your own song sung.
-Exec=sparkling-song-studio
-Icon=org.sona.SparklingSongStudio
+Exec=melody-lyric-sparkler
+Icon=org.sona.MelodyLyricSparkler
 Terminal=false
 Categories=AudioVideo;Audio;Music;
 Keywords=music;song;lyrics;songwriting;singing;tune;rhyme;MIDI;accessible;blind;

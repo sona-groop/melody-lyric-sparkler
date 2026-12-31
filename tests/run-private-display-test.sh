@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Sparkling Song Studio. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Melody Lyric Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Runs the Linux app's self-test on a hidden screen (Xvfb), with its own home, config and runtime folders
 # and its own D-Bus session. It never touches the real desktop, clipboard, screen reader or accessibility
 # bus. The loops really play, into a silent output.
@@ -20,8 +20,8 @@ python3 tests/fake_ai.py "$T/aiport" & APID=$!   # a pretend AI, on this compute
 for _ in $(seq 50); do [ -s "$T/aiport" ] && break; sleep 0.1; done
 env -i PATH="$PATH" GI_TYPELIB_PATH="${GI_TYPELIB_PATH:-}" XDG_DATA_DIRS="${XDG_DATA_DIRS:-}" GST_PLUGIN_SYSTEM_PATH_1_0="${GST_PLUGIN_SYSTEM_PATH_1_0:-}" \
   HOME="$T/home" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" \
-  DISPLAY="$D" NO_AT_BRIDGE=1 BP_SILENT=1 BP_SELFTEST=1 BP_AI_URL="http://127.0.0.1:$(cat "$T/aiport")" BP_SHOTS="${BP_SHOTS:-}" BP_SAY="${BP_SAY:-}" BP_CHIAKI_URL="${BP_CHIAKI_URL:-}" SPARKLING_SONG_STUDIO_PYTHON="${SPARKLING_SONG_STUDIO_PYTHON:-python3}" \
+  DISPLAY="$D" NO_AT_BRIDGE=1 BP_SILENT=1 BP_SELFTEST=1 BP_AI_URL="http://127.0.0.1:$(cat "$T/aiport")" BP_SHOTS="${BP_SHOTS:-}" BP_SAY="${BP_SAY:-}" BP_CHIAKI_URL="${BP_CHIAKI_URL:-}" MELODY_LYRIC_SPARKLER_PYTHON="${MELODY_LYRIC_SPARKLER_PYTHON:-python3}" \
   dbus-run-session -- timeout 420 gjs linux/main.js > "$T/log" 2>&1 || true
 grep -E '^SAY |SELFTEST|JS ERROR|CRITICAL|@.*:[0-9]' "$T/log" | head -200 || true
 grep -q "SELFTEST OK" "$T/log" || { echo "NOT OK"; tail -5 "$T/log"; exit 1; }
-echo "Files left in the cache: $(find "$T/cache/sparkling-song-studio" -type f 2>/dev/null | wc -l)"
+echo "Files left in the cache: $(find "$T/cache/melody-lyric-sparkler" -type f 2>/dev/null | wc -l)"
