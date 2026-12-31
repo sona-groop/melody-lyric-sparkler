@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Song Spark. Copyright (C) 2026 Carol and Josh (jhdrummer3).
-# Tests the Linux download in a private container (rootless Podman): unpack SongSpark-Linux.tar.gz as a
+# Song Shaker. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Tests the Linux download in a private container (rootless Podman): unpack SongShaker-Linux.tar.gz as a
 # normal user and start it. The starter installs what is missing with the system's package manager (sudo),
 # then the app runs its self-test on a hidden screen inside the container, with a silent sound output.
 #   nix-shell -p podman --run 'bash tests/distro-test.sh debian:stable'
@@ -19,12 +19,12 @@ set -e
 $PREP
 useradd -m t; echo 't ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/t
 su - t -c '
-  cd /tmp && tar xzf /dist/SongSpark-Linux.tar.gz
+  cd /tmp && tar xzf /dist/SongShaker-Linux.tar.gz
   Xvfb :5 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 & sleep 2
   export DISPLAY=:5 NO_AT_BRIDGE=1 BP_SILENT=1 BP_SELFTEST=1
-  dbus-run-session -- ./SongSpark/song-spark 2>&1 | grep -E \"SELFTEST|Error|error:|Installing|Installed|missing\" | grep -v Gtk-WARNING | tee /tmp/said
+  dbus-run-session -- ./SongShaker/song-shaker 2>&1 | grep -E \"SELFTEST|Error|error:|Installing|Installed|missing\" | grep -v Gtk-WARNING | tee /tmp/said
   echo \"menu entry: \$(ls ~/.local/share/applications)\"
-  echo sk-ant-wrong-0123456789 > /tmp/key; echo \"{\\\"to\\\":\\\"claude\\\",\\\"method\\\":\\\"GET\\\",\\\"path\\\":\\\"/v1/models\\\",\\\"secs\\\":30}\" | python3 SongSpark/linux/ai_helper.py /tmp/key | grep -q \"401\" && echo \"Claude can be reached from here\" || echo \"NOT OK: Claude cannot be reached\"
+  echo sk-ant-wrong-0123456789 > /tmp/key; echo \"{\\\"to\\\":\\\"claude\\\",\\\"method\\\":\\\"GET\\\",\\\"path\\\":\\\"/v1/models\\\",\\\"secs\\\":30}\" | python3 SongShaker/linux/ai_helper.py /tmp/key | grep -q \"401\" && echo \"Claude can be reached from here\" || echo \"NOT OK: Claude cannot be reached\"
   grep -q \"SELFTEST OK\" /tmp/said || { echo \"NOT OK: the app did not pass its self-test\"; exit 1; }
 '
 "

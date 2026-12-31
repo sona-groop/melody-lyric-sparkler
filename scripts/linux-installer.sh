@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Carol and Josh (jhdrummer3).
-# Song Spark Linux installer. Download it from the GitHub release page, then run:
-#   bash SongSpark-Linux-Installer.sh
-# It downloads the newest SongSpark-Linux.tar.gz and installs Song Spark for you,
+# Song Shaker Linux installer. Download it from the GitHub release page, then run:
+#   bash SongShaker-Linux-Installer.sh
+# It downloads the newest SongShaker-Linux.tar.gz and installs Song Shaker for you,
 # with a menu entry. It works on Arch, Debian, Ubuntu, Fedora and NixOS (Sona).
 # It asks for your password with sudo only if something the app needs is missing.
 set -euo pipefail
-ASSET=SongSpark-Linux.tar.gz
+ASSET=SongShaker-Linux.tar.gz
 say() { printf '%s\n' "$*"; }
-[ "$(uname -s)" = Linux ] || { say "This installer is for Linux. Windows has SongSpark-Setup.exe on the release page."; exit 1; }
+[ "$(uname -s)" = Linux ] || { say "This installer is for Linux. Windows has SongShaker-Setup.exe on the release page."; exit 1; }
 command -v curl >/dev/null || { say "curl is missing. Install curl, then run this again."; exit 1; }
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/song-spark-install.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/song-shaker-install.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
-say "Downloading the newest Song Spark for Linux."
+say "Downloading the newest Song Shaker for Linux."
 # Every copy of the app on GitHub is asked for its newest release, and the newest of them all is used,
 # so a copy that is behind (one not yet updated) never wins. If no copy answers, the first that has the file is used.
-REPOS="sona-groop/song-spark carol-weeks/song-spark jhdrummer3/song-spark jhdrummer3/song-spark-carol"
+REPOS="sona-groop/song-shaker carol-weeks/song-spark jhdrummer3/song-shaker jhdrummer3/song-shaker-carol"
 GITHUB=${INSTALLER_GITHUB:-https://github.com}
 best=""; best_tag=""
 for repo in $REPOS; do
@@ -31,4 +31,4 @@ done
 [ -n "$got" ] || { say "Could not download $ASSET from GitHub. Check the internet connection and try again."; exit 1; }
 tar xzf "$WORK/$ASSET" -C "$WORK"
 say "Installing."
-bash "$WORK/SongSpark/scripts/build-linux.sh"
+bash "$WORK/SongShaker/scripts/build-linux.sh"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Song Spark. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Song Shaker. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # A pretend AI for the tests, on this computer only: it answers like Claude and like Ollama, and checks what it gets.
 #   python3 tests/fake_ai.py PORTFILE
 import http.server, json, os, sys, time

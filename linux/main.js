@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Spark for Linux: GTK 3, run with GJS. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+// Song Shaker for Linux: GTK 3, run with GJS. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // The app itself (song.js), the lyrics, the tunes and the sounds are shared with Windows, Android and the web,
 // in ../www. This file shows the pages, plays with GStreamer, speaks, copies and saves.
 imports.gi.versions.Gtk = "3.0";
@@ -10,7 +10,7 @@ const System = imports.system;
 let Gst = null;
 try { imports.gi.versions.Gst = "1.0"; Gst = imports.gi.Gst; Gst.init(null); } catch (e) { Gst = null; }
 
-const APP_ID = "org.sona.SongSpark";
+const APP_ID = "org.sona.SongShaker";
 const HERE = GLib.path_get_dirname(System.programPath || System.programInvocationName);
 const WWW = GLib.build_filenamev([HERE, "..", "www"]);
 const SILENT = !!GLib.getenv("BP_SILENT");   // tests: no speech, and every sound goes to a silent output
@@ -18,9 +18,10 @@ function readText(path) { const [, bytes] = GLib.file_get_contents(path); return
 const { SST, CSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "tune.js", "ai.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SS })");
 
 // ---- Files
+// The app was called Song Spark before 1.2.0. Your songs and settings stay in that folder.
 const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), "song-spark"]), SAVE = GLib.build_filenamev([CONFIG_DIR, "save.json"]), KEYFILE = GLib.build_filenamev([CONFIG_DIR, "ai-key"]);
-const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), "song-spark", String(new Gio.Credentials().get_unix_pid())]);
-const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.build_filenamev([GLib.get_home_dir(), "Music"]), "Song Spark"]);
+const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), "song-shaker", String(new Gio.Credentials().get_unix_pid())]);
+const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.build_filenamev([GLib.get_home_dir(), "Music"]), "Song Shaker"]);
 function loadSave() { try { return JSON.parse(readText(SAVE)); } catch (e) { return null; } }
 function writeSave(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(SAVE + ".new", JSON.stringify(v)); GLib.rename(SAVE + ".new", SAVE); } catch (e) { logError(e, "not saved"); } }
 // The key for the AI has a file of its own that only you can read. It is not in the save file.
@@ -186,7 +187,7 @@ class Win {
     let answer;
     try {
       GLib.mkdir_with_parents(MUSIC_DIR, 0o755); const dot = e.name.lastIndexOf("."), base = e.name.slice(0, dot), end = e.name.slice(dot); let file = e.name; for (let i = 2; GLib.file_test(GLib.build_filenamev([MUSIC_DIR, file]), GLib.FileTest.EXISTS); i++) file = base + " " + i + end;
-      GLib.file_set_contents(GLib.build_filenamev([MUSIC_DIR, file]), e.save === "wav" ? this.sounds.song : e.save === "mid" ? SST.midi(e.plan) : new TextEncoder().encode(e.text)); answer = "Saved as " + file + ", in the folder Song Spark in your music folder.";
+      GLib.file_set_contents(GLib.build_filenamev([MUSIC_DIR, file]), e.save === "wav" ? this.sounds.song : e.save === "mid" ? SST.midi(e.plan) : new TextEncoder().encode(e.text)); answer = "Saved as " + file + ", in the folder Song Shaker in your music folder.";
     } catch (err) { logError(err, "save"); answer = "Sorry, the file could not be saved."; }
     this.run(SS.act(this.G, "saved", answer));
   }

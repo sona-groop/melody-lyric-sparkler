@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Spark for Windows, Android and a web browser. The app itself (song.js), the lyrics,
+// Song Shaker for Windows, Android and a web browser. The app itself (song.js), the lyrics,
 // the tunes and the sounds are shared with Linux; this file shows the pages, plays, speaks, copies and saves.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
-const $ = id => document.getElementById(id), KEY = "song-spark";
+const $ = id => document.getElementById(id), KEY = "song-spark";   // the name of the app before 1.2.0; the songs are kept under it
 // ---- The host: Windows (Electron), Android, or nothing (a web page)
 const host = (() => {
   if (window.AppHost) return window.AppHost;
@@ -18,7 +18,7 @@ const host = (() => {
 const WINDOWS = host.platform === "windows", ANDROID = host.platform === "android", TEST = !!host.test;
 let stored = null; try { stored = JSON.parse(localStorage.getItem(KEY)); } catch (e) { stored = null; }
 const player = { cur: null, note: null, sound: null, buf: null, job: null };
-const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Song Spark." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
+const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Song Shaker." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
 // The key for the AI is kept apart from the songs: by Windows or Android, or on a web page in this browser.
 const KEYNAME = "song-spark-ai-key"; plat.local = WINDOWS;
 plat.hasKey = WINDOWS ? !!host.hasKey : ANDROID ? !!(window.AppNative.hasKey && window.AppNative.hasKey()) : (() => { try { return !!localStorage.getItem(KEYNAME); } catch (e) { return false; } })();

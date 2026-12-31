@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Spark: writes the music. It finds the strong syllables of every line, puts them on the strong beats,
+// Song Shaker: writes the music. It finds the strong syllables of every line, puts them on the strong beats,
 // makes a tune over the chords, and then the band and the singer play it all into one sound.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SST = (function () {

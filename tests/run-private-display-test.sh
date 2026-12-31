@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Song Spark. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Song Shaker. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Runs the Linux app's self-test on a hidden screen (Xvfb), with its own home, config and runtime folders
 # and its own D-Bus session. It never touches the real desktop, clipboard, screen reader or accessibility
 # bus. The loops really play, into a silent output.
@@ -24,4 +24,4 @@ env -i PATH="$PATH" GI_TYPELIB_PATH="${GI_TYPELIB_PATH:-}" XDG_DATA_DIRS="${XDG_
   dbus-run-session -- timeout 120 gjs linux/main.js > "$T/log" 2>&1 || true
 grep -E '^SAY |SELFTEST|JS ERROR|CRITICAL|@.*:[0-9]' "$T/log" | head -200 || true
 grep -q "SELFTEST OK" "$T/log" || { echo "NOT OK"; tail -5 "$T/log"; exit 1; }
-echo "Files left in the cache: $(find "$T/cache/song-spark" -type f 2>/dev/null | wc -l)"
+echo "Files left in the cache: $(find "$T/cache/song-shaker" -type f 2>/dev/null | wc -l)"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Spark. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+// Song Shaker. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Checks the words and rhymes, every pair of lines, the lyrics, the tunes in every style, the sound, the files, and
 // the pages, with many random songs and keys.   node tests/test_core.js
 const fs = require("fs"), path = require("path"), W = path.join(__dirname, "..", "www");

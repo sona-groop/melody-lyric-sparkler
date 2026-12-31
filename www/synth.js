@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Spark: the band. Instruments, bass and drums, WAV files and MIDI files. No recordings are used.
+// Song Shaker: the band. Instruments, bass and drums, WAV files and MIDI files. No recordings are used.
 // Shared with Chord Snap. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var CSY = (function () {
 "use strict";

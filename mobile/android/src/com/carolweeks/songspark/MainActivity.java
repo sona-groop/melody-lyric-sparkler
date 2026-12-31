@@ -1,5 +1,5 @@
 /*
- * Song Spark for Android. Shows the app (assets/www) in a WebView and connects it to Android: the phone's
+ * Song Shaker for Android. Shows the app (assets/www) in a WebView and connects it to Android: the phone's
  * own voice, TalkBack, the clipboard, saving songs and lyrics where you choose, and the Back button.
  * The page itself never uses the internet. Only when you ask Claude for help, this file takes the request there.
  * Copyright (C) 2026 Carol and Josh (jhdrummer3). GNU AGPL v3 or later.
@@ -193,7 +193,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             final JSONObject a;
             try { a = new JSONObject(argsJson == null ? "{}" : argsJson); } catch (Exception e) { reply(id, false, "bad request"); return; }
             switch (method) {
-                case "clipWrite": runOnUiThread(() -> { clip().setPrimaryClip(ClipData.newPlainText("Song Spark", a.optString("text"))); reply(id, true, "true"); }); return;
+                case "clipWrite": runOnUiThread(() -> { clip().setPrimaryClip(ClipData.newPlainText("Song Shaker", a.optString("text"))); reply(id, true, "true"); }); return;
                 case "saveStart": reply(id, !waitingFile().exists() || waitingFile().delete(), "true"); return;
                 case "saveChunk":
                     try (OutputStream out = new FileOutputStream(waitingFile(), true)) { out.write(Base64.decode(a.optString("data"), Base64.DEFAULT)); reply(id, true, "true"); } catch (Exception e) { reply(id, false, "no room"); }

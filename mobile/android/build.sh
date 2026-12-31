@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Copyright (C) 2026 Carol and Josh (jhdrummer3).
-# Build Song Spark for Android: cd mobile/android && nix-shell sdk.nix --run ./build.sh
-# Makes build/SongSpark.apk with the app from ../../www, signed with release.keystore.
+# Build Song Shaker for Android: cd mobile/android && nix-shell sdk.nix --run ./build.sh
+# Makes build/SongShaker.apk with the app from ../../www, signed with release.keystore.
 # Keep release.keystore and its password file safe (they are not in git):
 # phones only accept updates signed with the same key.
 set -euo pipefail
 cd "$(dirname "$0")"
 BT=$ANDROID_HOME/build-tools/35.0.0
 JAR=$ANDROID_HOME/platforms/android-35/android.jar
-VERSION_CODE=${VERSION_CODE:-2}
-VERSION_NAME=${VERSION_NAME:-1.1.0}
+VERSION_CODE=${VERSION_CODE:-3}
+VERSION_NAME=${VERSION_NAME:-1.2.0}
 rm -rf build && mkdir -p build/gen build/classes build/dex build/assets
 cp -rL ../../www build/assets/www
 "$BT/aapt2" compile --dir res -o build/res.zip
@@ -28,9 +28,9 @@ if [ ! -f release.keystore ]; then
   chmod 600 release.keystore.password
   keytool -genkeypair -keystore release.keystore -storepass "$PASS" -keypass "$PASS" \
     -alias songspark -keyalg RSA -keysize 3072 -validity 10000 \
-    -dname "CN=Song Spark" >/dev/null 2>&1
+    -dname "CN=Song Shaker" >/dev/null 2>&1
 fi
 "$BT/apksigner" sign --ks release.keystore --ks-key-alias songspark \
-  --ks-pass file:release.keystore.password --out build/SongSpark.apk build/aligned.apk
-"$BT/apksigner" verify build/SongSpark.apk
-echo "Built build/SongSpark.apk"
+  --ks-pass file:release.keystore.password --out build/SongShaker.apk build/aligned.apk
+"$BT/apksigner" verify build/SongShaker.apk
+echo "Built build/SongShaker.apk"

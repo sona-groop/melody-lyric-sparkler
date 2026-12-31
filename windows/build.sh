@@ -3,27 +3,27 @@
 # Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Build the Windows version on Linux:
 #   nix-shell -p curl unzip zip nsis librsvg imagemagick --run windows/build.sh
-# Makes windows/build/SongSpark-Setup.exe and SongSpark-Windows.zip.
+# Makes windows/build/SongShaker-Setup.exe and SongShaker-Windows.zip.
 set -euo pipefail
 cd "$(dirname "$0")"
 EV=45.4.1   # Electron version
 URL=https://github.com/electron/electron/releases/download/v$EV
 ZIP=electron-v$EV-win32-x64.zip
 VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' app/package.json)
-mkdir -p cache; rm -rf build; mkdir -p build/SongSpark
+mkdir -p cache; rm -rf build; mkdir -p build/SongShaker
 [ -f cache/$ZIP ] || { curl -fL --retry 3 -o cache/$ZIP.part $URL/$ZIP; mv cache/$ZIP.part cache/$ZIP; }
 curl -fsSL -o cache/SHASUMS256.txt $URL/SHASUMS256.txt
 (cd cache && grep -F "*$ZIP" SHASUMS256.txt | sha256sum -c -)
-D=build/SongSpark
+D=build/SongShaker
 unzip -q cache/$ZIP -d $D
-mv $D/electron.exe $D/SongSpark.exe
+mv $D/electron.exe $D/SongShaker.exe
 mv $D/LICENSE $D/LICENSE.electron.txt
 rm -f $D/resources/default_app.asar
-cp ../LICENSE $D/LICENSE-SONG-SPARK.txt
+cp ../LICENSE $D/LICENSE-SONG-SHAKER.txt
 cp -r app $D/resources/app
 cp -rL ../www $D/resources/app/www
-rsvg-convert -w 256 -h 256 ../data/org.sona.SongSpark.svg -o build/icon.png
+rsvg-convert -w 256 -h 256 ../data/org.sona.SongShaker.svg -o build/icon.png
 magick build/icon.png -define icon:auto-resize=256,64,48,32,16 $D/resources/app/icon.ico
-(cd build && zip -qr9 SongSpark-Windows.zip SongSpark)
-makensis -V2 -DSRC=build/SongSpark -DOUT=build/SongSpark-Setup.exe -DVERSION=$VERSION -NOCD installer.nsi
+(cd build && zip -qr9 SongShaker-Windows.zip SongShaker)
+makensis -V2 -DSRC=build/SongShaker -DOUT=build/SongShaker-Setup.exe -DVERSION=$VERSION -NOCD installer.nsi
 ls -l build
