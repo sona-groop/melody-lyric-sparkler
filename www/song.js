@@ -4,7 +4,7 @@
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SS = (function () {
 "use strict";
-var VERSION = "1.7.0", NAME = "Melody Lyric Sparkler", MAX = 200;
+var VERSION = "1.8.0", NAME = "Melody Lyric Sparkler", PAGE = 50;
 var clone = function (x) { return JSON.parse(JSON.stringify(x)); }, clamp = function (n, a, b) { return Math.max(a, Math.min(b, n)); }, plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); }, cap = function (s) { return s ? s[0].toUpperCase() + s.slice(1) : s; };
 var DEFAULTS = { talk: "auto", rate: 1, duck: true, volume: 80, large: false, contrast: false, ui: true, sayLines: true, guide: "voice", ai: "off", aiModel: SSA.MODELS[0][0], aiLocal: "" };
 var SINGERS = SSV.SINGERS.map(function (s) { return [s.id, s.name]; }).concat(SST.MORE.map(function (s) { return [s.id, s.name]; }), SST.NOBODY), SIZES = [["short", "Short: two verses, two choruses"], ["normal", "Normal: with a bridge"], ["long", "Long"]];
@@ -25,10 +25,10 @@ function tidy(x, i) {
 function newApp(stored, plat) {
   var st = obj(stored), S = Object.assign({}, DEFAULTS), saved = obj(st.S), w = obj(st.want); for (var k in DEFAULTS) if (typeof saved[k] === typeof DEFAULTS[k]) S[k] = saved[k];
   S.aiModel = one(SSA.MODELS, S.aiModel, DEFAULTS.aiModel); if (!plat || !(S.ai === "claude" || S.ai === "local" && plat.local)) S.ai = "off";
-  var songs = (Array.isArray(st.songs) ? st.songs : []).slice(0, MAX).map(tidy).filter(function (s) { return s.parts.length; });
+  var songs = (Array.isArray(st.songs) ? st.songs : []).map(tidy).filter(function (s) { return s.parts.length; });
   // A voice that this device does not have.
   songs.forEach(function (x) { if (!canSing(plat, x.M.singer)) x.M.singer = SST.who(x.M.singer).back; });
-  var G = { plat: plat || {}, S: S, first: !stored, songs: songs, cur: songs.length ? clamp(Math.round(st.cur) || 0, 0, songs.length - 1) : -1, want: { theme: one(SSL.THEMES, w.theme, "love"), size: one(SIZES, w.size, "normal"), name: SSL.clean(w.name, 30), thing: SSL.clean(w.thing, 40), hook: SSL.clean(w.hook, 60), idea: longText(w.idea), style: one(STYLES, w.style, "any"), genre: genreName(w.genre) }, page: "home", pv: 1, at: 0, part: 0, idea: 0, mine: 0, undo: [], redo: [], ev: [], playing: false, pos: 0, ready: null, plan: null, making: null, asking: null, rec: null, readAt: 0, asked: 0, wish: "", extra: null, models: S.aiLocal ? [S.aiLocal] : [], dirty: true };
+  var G = { plat: plat || {}, S: S, first: !stored, songs: songs, cur: songs.length ? clamp(Math.round(st.cur) || 0, 0, songs.length - 1) : -1, want: { theme: one(SSL.THEMES, w.theme, "love"), size: one(SIZES, w.size, "normal"), name: SSL.clean(w.name, 30), thing: SSL.clean(w.thing, 40), hook: SSL.clean(w.hook, 60), idea: longText(w.idea), style: one(STYLES, w.style, "any"), genre: genreName(w.genre) }, page: "home", pv: 1, at: 0, part: 0, idea: 0, mine: 0, undo: [], redo: [], ev: [], playing: false, pos: 0, ready: null, plan: null, making: null, asking: null, rec: null, readAt: 0, find: "", asked: 0, wish: "", extra: null, models: S.aiLocal ? [S.aiLocal] : [], dirty: true };
   save(G); return G;
 }
 function canSing(plat, id) { var w = SST.who(id), p = plat || {}; return !w || !w.kind || (w.kind === "neural" ? !!p.neural : !!p.mic); }
@@ -63,7 +63,15 @@ function undo(G, a, b, word) {
   if (!song(G) || !G[a].length) { blip(G, "edge"); tell(G, "Nothing to " + word + "."); return; } var u = G[a].pop(); G[b].push({ s: clone(song(G)), at: G.at }); G.songs[G.cur] = u.s; G.at = u.at; changed(G);
   if (!/^(lyrics|music|sing|read)$/.test(G.page)) go(G, "lyrics"); if (G.page === "lyrics") focus(G, "lines"); tell(G, word === "undo" ? "Undone." : "Done again.");
 }
-function add(G, s) { if (G.songs.length >= MAX) { tell(G, "You have " + MAX + " songs, and that is the most. Delete one first."); return false; } stop(G); var base = s.title, k = 2; while (G.songs.some(function (x) { return x.title === s.title; })) s.title = base.slice(0, 55) + " " + k++; G.songs.push(s); G.cur = G.songs.length - 1; G.at = 0; G.part = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); return true; }
+// There is no most: you can have as many songs as you like.
+function add(G, s) { stop(G); var base = s.title, k = 2, taken = Object.create(null); G.songs.forEach(function (x) { taken[x.title] = 1; }); while (taken[s.title]) s.title = base.slice(0, 55) + " " + k++; G.songs.push(s); G.cur = G.songs.length - 1; G.at = 0; G.part = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); return true; }
+// The list of songs shows 50 at a time, so it is quick with thousands. G.mine is the place in G.songs; the list can also hold only
+// the songs with the words that you look for. Gives: all of them, where you are in that, and where the part that is shown begins.
+function low(t) { t = String(t || "").toLowerCase(); return (t.normalize ? t.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : t).replace(/[\u2018\u2019']/g, ""); }
+function mineAt(G) {
+  var q = low(G.find), l = []; G.songs.forEach(function (s, i) { if (!q || low(s.title).indexOf(q) >= 0 || s.parts.some(function (p) { return low(p.lines.join(" ")).indexOf(q) >= 0; })) l.push(i); });
+  var p = l.indexOf(G.mine); if (p < 0) { p = 0; if (l.length) G.mine = l[0]; } return { l: l, p: p, from: Math.floor(p / PAGE) * PAGE };
+}
 // ---- Playing, and making the sound
 function stop(G) { if (G.playing) { var p = G.plat.position ? G.plat.position() : 0; G.pos = p || 0; } G.playing = false; out(G, { stop: true }); }
 function play(G, from) { G.pos = Math.max(0, from || 0); G.playing = true; out(G, { play: { from: G.pos } }); }
@@ -212,6 +220,7 @@ var HELP = [
   ["Read it, and it sings", "At Who sings, choose Me: I read it. The app says each line, you hear a beep, and you read the line aloud in your normal voice. A line that comes back in the song is read only once. Then the app puts your own voice on the tune. You can change the tune, the speed and the key later without reading again."],
   ["Your recordings", "The microphone is only on after you press a button to record, and you hear when it begins. Recordings stay on this device and are never sent anywhere. The button Take away my recordings removes those of a song."],
   ["Play", "Space plays and stops. Comma goes back 10 seconds, and Period goes on 10 seconds. W says where the song is now."],
+  ["My songs", "You can make as many songs as you like. There is no limit, only the room on your device. The list shows 50 at a time, and Up and Down go on to the next 50 by themselves. Home and End go to the first and the last song. With more than 10 songs there is a box to find one by a word from its name or its lyrics."],
   ["Save", "W on the Save page makes a WAV sound file. MIDI is for other music programs, with the tune, the words and the band. The lyrics can be saved as text."],
   ["Help the singer", "The singers say words the way a dictionary does. If a name or a word is sung wrong, write it the way it sounds. Lines of 6 to 12 syllables sing best."],
   ["Keys everywhere", "Escape goes back. F1 is help. F2 changes what speaks. F4 makes the music softer when something speaks. The letter at the start of a button presses that button."],
@@ -296,8 +305,8 @@ function view(G) {
     v.title = "Save " + s.title; v.lines = [G.plat.saveTo || "You choose where the file goes."]; if (G.saved) v.lines.push(G.saved); if ((SST.who(s.M.singer) || {}).kind === "neural") v.lines.push("When you share this song, write: Vocal: CHiAKi (DiffSinger).");
     I.push(btn("W. Save the song as sound, a WAV file", "x:wav", "w", true)); I.push(btn("I. Save as MIDI, for music programs", "x:mid", "i")); I.push(btn("T. Save the lyrics as text", "x:txt", "t")); back(isReady(G) ? "page:song" : "page:home");
   } else if (G.page === "mine") {
-    v.title = "My songs"; v.lines = [plural(G.songs.length, "song") + ". Up and Down to choose. Enter opens it."]; G.mine = clamp(G.mine, 0, Math.max(0, G.songs.length - 1)); var m = G.songs[G.mine];
-    if (m) { I.push({ t: "zone", id: "mine", label: "My songs", list: true, wrap: 1, cur: G.mine, cells: G.songs.map(function (x, i) { return { label: x.title + (i === G.cur ? ", open now" : "") + ". " + SST.styleOf(x.M).name + ", " + plural(rows(x).length, "line"), text: x.title, sub: SST.styleOf(x.M).name, sel: i === G.cur }; }) }); I.push(btn("Open it", "o:open", null, true)); I.push(btn("D. Make a second one like it", "o:double", "d")); I.push(btn(G.sure === G.mine ? "Yes, delete " + m.title : "Delete it", "o:delete")); } if (G.gone) I.push(btn("Bring back " + G.gone.s.title, "o:back")); back();
+    v.title = "My songs"; v.lines = [plural(G.songs.length, "song") + ". Up and Down to choose. Enter opens it."]; G.mine = clamp(G.mine, 0, Math.max(0, G.songs.length - 1)); var A = mineAt(G), m = A.l.length ? G.songs[G.mine] : null, many = A.l.length > PAGE; if (G.find) v.lines.push(A.l.length ? plural(A.l.length, "song") + " with " + G.find + "." : "No song with " + G.find + ".");
+    if (m) { I.push({ t: "zone", id: "mine", label: "My songs", list: true, wrap: 1, cur: A.p - A.from, cells: A.l.slice(A.from, A.from + PAGE).map(function (i, k) { var x = G.songs[i]; return { label: x.title + (i === G.cur ? ", open now" : "") + ". " + SST.styleOf(x.M).name + ", " + plural(rows(x).length, "line") + (many ? ", " + (A.from + k + 1) + " of " + A.l.length : ""), text: x.title, sub: SST.styleOf(x.M).name, sel: i === G.cur }; }) }); I.push(btn("Open it", "o:open", null, true)); I.push(btn("D. Make a second one like it", "o:double", "d")); I.push(btn(G.sure === G.mine ? "Yes, delete " + m.title : "Delete it", "o:delete")); } if (G.songs.length > 10 || G.find) { I.push({ t: "entry", id: "find", label: "Find a song. Type a word from its name or its lyrics", value: G.find, submit: "o:find" }); I.push(btn("Find", "o:find")); } if (G.find) I.push(btn("Show all songs", "o:all")); if (G.gone) I.push(btn("Bring back " + G.gone.s.title, "o:back")); back();
   } else if (G.page === "settings") {
     var S = G.S; v.title = "Settings"; I.push(choose("What speaks", "set:talk", S.talk, [["auto", "Choose by itself"], ["reader", "My screen reader"], ["voice", G.plat.name === "android" ? "The phone's own voice" : "The computer's own voice"], ["off", "Nothing"]])); I.push(choose("How fast the voice is", "set:rate", S.rate, [[0.7, "Slow"], [1, "Normal"], [1.3, "Fast"], [1.7, "Very fast"]])); I.push(choose("How loud", "set:volume", S.volume, [20, 40, 60, 80, 100].map(function (n) { return [n, String(n)]; })));
     [["duck", "F4. Make the music softer when something speaks"], ["ui", "Short sounds"], ["large", "Large text"], ["contrast", "High contrast"]].forEach(function (x) { I.push({ t: "check", label: x[1], act: "set:" + x[0], value: S[x[0]] }); }); back();
@@ -320,7 +329,7 @@ function act0(G, a, value, vals) {
   if (G.rec && !/^(rec|me:(keep|away)|chiaki|quit)/.test(a)) return;
   if (G.making && !/^(progress|made|stopmaking|chiaki|quit)$/.test(p[0])) return;
   switch (p[0]) {
-  case "page": if (NEEDS[p[1]] && !s) { tell(G, "There is no song yet. Make some lyrics first."); return; } if (p[1] === "song" && !isReady(G)) p[1] = "music"; if (G.playing && /^(make|write|mine|all|ai|aichange)$/.test(p[1])) stop(G); G.saved = null; if (p[1] === "mine") G.mine = Math.max(0, G.cur); if (p[1] === "aipaste") G.pasteFor = "new"; go(G, p[1]); if (ZONE[p[1]] && p[1] !== "song" && G.songs.length) focus(G, ZONE[p[1]]); return;
+  case "page": if (NEEDS[p[1]] && !s) { tell(G, "There is no song yet. Make some lyrics first."); return; } if (p[1] === "song" && !isReady(G)) p[1] = "music"; if (G.playing && /^(make|write|mine|all|ai|aichange)$/.test(p[1])) stop(G); G.saved = null; if (p[1] === "mine") { G.mine = Math.max(0, G.cur); G.find = ""; } if (p[1] === "aipaste") G.pasteFor = "new"; go(G, p[1]); if (ZONE[p[1]] && p[1] !== "song" && G.songs.length) focus(G, ZONE[p[1]]); return;
   case "rec": gotRec(G, value); return;
   case "me": if (p[1] === "keep" || p[1] === "away") stopRec(G, p[1] === "keep"); else mine(G, p[1], value); return;
   case "chiaki": chiaki(G, p[1], value); return;
@@ -340,10 +349,12 @@ function act0(G, a, value, vals) {
   case "m": { if (p[1] === "singer" && !canSing(G.plat, value)) return; if (p[1] === "genre") { G.pv++; blip(G, s.M.genre ? "done" : "edge"); tell(G, s.M.genre ? heard(s.M.genre) + " P makes the song." : "Type the name of a genre first."); return; } if (value === "own") return; mark(G); var k = p[1]; if (k === "tune") { s.M.seed = newSeed(); changed(G); need(G, ["play", 0]); return; } if (k === "tune1") k = "tune"; s.M[k] = k === "harmony" || k === "tune" ? !!value : k === "style" || k === "singer" ? value : num; if (k === "style") { s.M.tempo = 0; s.M.genre = ""; } s.M = music(s.M); changed(G); return; }
   case "x": if (p[1] === "wav") need(G, ["save", "wav"]); else saveNow(G, p[1]); return;
   case "saved": G.saved = value; G.pv++; tell(G, value, true); return;
-  case "o": { var i = G.mine, m = G.songs[i];
-    if (p[1] === "back") { if (!G.gone) return; G.songs.splice(G.gone.i, 0, G.gone.s); G.cur = G.mine = G.gone.i; G.gone = null; G.undo = []; G.redo = []; save(G); G.pv++; focus(G, "mine"); return; } if (!m) return;
-    if (p[1] === "open") { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); go(G, "lyrics"); focus(G, "lines"); tell(G, m.title + " is open."); } else if (p[1] === "double") { if (add(G, clone(m))) { G.mine = G.cur; G.pv++; focus(G, "mine"); } }
-    else if (p[1] === "delete") { if (G.sure !== i) { G.sure = i; G.pv++; tell(G, "Press the button again to delete " + m.title + "."); return; } G.sure = null; stop(G); G.songs.splice(i, 1); G.gone = { s: m, i: i }; G.cur = clamp(G.cur > i ? G.cur - 1 : G.cur, G.songs.length ? 0 : -1, G.songs.length - 1); G.undo = []; G.redo = []; G.at = 0; save(G); G.pv++; blip(G, "gone"); if (G.songs.length) focus(G, "mine"); tell(G, "Deleted " + m.title + ". The button Bring back undoes it."); } return; }
+  case "store": if (p[1] === "lost") { tell(G, "Your songs cannot be opened now. Close the app and open it again. What you make now is not kept, so nothing happens to your songs.", true); } else tell(G, "This device has no more room to keep your songs. Make some room, then change something, and it is tried again.", true); return;
+  case "o": { if (p[1] === "find" || p[1] === "all") { G.find = p[1] === "find" ? SSL.clean(vals.find, 60) : ""; G.sure = null; var F = mineAt(G); if (G.find && F.l.length) G.mine = F.l[0]; G.pv++; if (F.l.length) focus(G, "mine"); tell(G, !G.find ? "All " + plural(G.songs.length, "song") + "." : F.l.length ? plural(F.l.length, "song") + " with " + G.find + "." : "No song with " + G.find + "."); return; }
+    var was = mineAt(G), i = G.mine, m = was.l.length ? G.songs[i] : null;
+    if (p[1] === "back") { if (!G.gone) return; G.find = ""; G.songs.splice(G.gone.i, 0, G.gone.s); G.cur = G.mine = G.gone.i; G.gone = null; G.undo = []; G.redo = []; save(G); G.pv++; focus(G, "mine"); return; } if (!m) return;
+    if (p[1] === "open") { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); go(G, "lyrics"); focus(G, "lines"); tell(G, m.title + " is open."); } else if (p[1] === "double") { if (add(G, clone(m))) { G.find = ""; G.mine = G.cur; G.pv++; focus(G, "mine"); } }
+    else if (p[1] === "delete") { if (G.sure !== i) { G.sure = i; G.pv++; tell(G, "Press the button again to delete " + m.title + "."); return; } G.sure = null; stop(G); G.songs.splice(i, 1); if (G.find) { var now = mineAt(G).l; if (now.length) G.mine = now[Math.min(was.p, now.length - 1)]; } G.gone = { s: m, i: i }; G.cur = clamp(G.cur > i ? G.cur - 1 : G.cur, G.songs.length ? 0 : -1, G.songs.length - 1); G.undo = []; G.redo = []; G.at = 0; save(G); G.pv++; blip(G, "gone"); if (mineAt(G).l.length) focus(G, "mine"); tell(G, "Deleted " + m.title + ". The button Bring back undoes it."); } return; }
   case "set": { var q = p[1]; if (!(q in DEFAULTS)) return; if (q === "aiModel") value = one(SSA.MODELS, value, DEFAULTS.aiModel); if (q === "guide") value = one(GUIDES, value, "voice"); if (q === "ai" && !(value === "claude" || value === "local" && G.plat.local)) value = "off"; G.S[q] = typeof DEFAULTS[q] === "number" ? num : typeof DEFAULTS[q] === "boolean" ? !!value : value; save(G); G.pv++; if (q === "volume") out(G, { volume: true }); return; }
   }
 }
@@ -363,13 +374,13 @@ function lyric(G, what, value, vals) {
 // A line was clicked or touched.
 function cell(G, zone, i) {
   if (zone === "lines") { var same = G.at === i; G.at = i; focus(G, "lines"); if (same) { lyric(G, "edit"); G.focus = null; } } else if (zone === "reads") { G.readAt = i; mine(G, "one"); } else if (zone === "ideas") { G.idea = i; G.draft = lineIdeas(G)[i]; G.pv++; focus(G, "ideas"); tell(G, "It is in the box. Press Keep it, or change it first."); }
-  else if (zone === "parts") { G.part = i; focus(G, "parts"); need(G, ["play", Math.max(0, SST.secOf(G.plan, G.plan.parts[i].at) - 0.6)]); } else if (zone === "mine") { G.mine = i; focus(G, "mine"); G.pv++; }
+  else if (zone === "parts") { G.part = i; focus(G, "parts"); need(G, ["play", Math.max(0, SST.secOf(G.plan, G.plan.parts[i].at) - 0.6)]); } else if (zone === "mine") { landed(G, zone, i); focus(G, "mine"); G.pv++; }
 }
 // ---- Keys. zone: which list the person is in, or null. Gives back null when the key does nothing here.
 function zoneKey(G, zone, k) {
-  var get = { lines: ["at", function () { return rows(song(G)).length; }], ideas: ["idea", function () { return lineIdeas(G).length; }], reads: ["readAt", function () { return lines(song(G)).length; }], parts: ["part", function () { return G.plan.parts.length; }], mine: ["mine", function () { return G.songs.length; }] }[zone]; if (!get) return false;
-  var n = get[1](), i = G[get[0]], t = { up: i - 1, left: i - 1, down: i + 1, right: i + 1, home: 0, end: n - 1, pageup: Math.max(0, i - 8), pagedown: Math.min(n - 1, i + 8) }[k];
-  if (t !== undefined) { focus(G, zone); if (t < 0 || t >= n) { blip(G, "edge"); return true; } G[get[0]] = t; if (zone === "mine") { G.sure = null; G.pv++; } return true; }
+  var get = { lines: ["at", function () { return rows(song(G)).length; }], ideas: ["idea", function () { return lineIdeas(G).length; }], reads: ["readAt", function () { return lines(song(G)).length; }], parts: ["part", function () { return G.plan.parts.length; }], mine: ["mine", function () { return A.l.length; }] }[zone], A = zone === "mine" ? mineAt(G) : null; if (!get) return false;
+  var n = get[1](), i = A ? A.p : G[get[0]], t = { up: i - 1, left: i - 1, down: i + 1, right: i + 1, home: 0, end: n - 1, pageup: Math.max(0, i - 8), pagedown: Math.min(n - 1, i + 8) }[k];
+  if (t !== undefined) { focus(G, zone); if (t < 0 || t >= n) { blip(G, "edge"); return true; } G[get[0]] = A ? A.l[t] : t; if (zone === "mine") { G.sure = null; G.pv++; } return true; }
   if (k === "enter") { if (zone === "lines") lyric(G, "edit"); else if (zone === "mine") act0(G, "o:open"); else cell(G, zone, i); return true; }
   if (zone === "lines") { var a = { "ctrl+up": "up", "ctrl+down": "down", "delete": "remove", n: "other", a: "add" }[k]; if (a) { lyric(G, a); return true; } }
   if (zone === "mine" && k === "delete") { act0(G, "o:delete"); return true; } return false;
@@ -396,9 +407,9 @@ function act(G, a, value, vals) { return run(G, function () { act0(G, a, value, 
 function key(G, k, zone, vals) { return run(G, function () { return key0(G, k, zone, vals); }); }
 // The window asks which list must be focused, once.
 function takeFocus(G) { var f = G.focus; G.focus = null; return f; }
-function zoneCur(G, id) { return { lines: G.at, ideas: G.idea, reads: G.readAt, parts: G.part, mine: G.mine }[id] || 0; }
+function zoneCur(G, id) { if (id === "mine") { var A = mineAt(G); return A.p - A.from; } return { lines: G.at, ideas: G.idea, reads: G.readAt, parts: G.part }[id] || 0; }
 // Tab or a screen reader went to another line by itself: follow it.
-function landed(G, zone, i) { var f = { lines: "at", ideas: "idea", reads: "readAt", parts: "part", mine: "mine" }[zone]; if (f && i >= 0) G[f] = i; }
+function landed(G, zone, i) { if (zone === "mine") { var A = mineAt(G); if (i >= 0 && A.from + i < A.l.length) G.mine = A.l[A.from + i]; return; } var f = { lines: "at", ideas: "idea", reads: "readAt", parts: "part" }[zone]; if (f && i >= 0) G[f] = i; }
 // Which line of the list is heard now, or -1.
 function nowAt(G, zone, sec) { if (!G.playing || !G.plan || !isReady(G)) return -1; if (zone === "parts") return SST.partAt(G.plan, sec); if (zone !== "lines") return -1; var l = SST.lineAt(G.plan, sec); return l ? rows(song(G)).findIndex(function (r) { return r[0] === l.part && r[1] === l.line; }) : -1; }
 return { VERSION: VERSION, NAME: NAME, newApp: newApp, start: start, view: view, act: act, key: key, takeFocus: takeFocus, zoneCur: zoneCur, landed: landed, nowAt: nowAt, song: song, rows: rows, isReady: isReady, recs: recs };

@@ -5,7 +5,7 @@
 
 stdenv.mkDerivation {
   pname = "melody-lyric-sparkler";
-  version = "1.7.0";
+  version = "1.8.0";
   src = lib.cleanSource ./.;
   nativeBuildInputs = [ wrapGAppsHook3 gobject-introspection ];
   buildInputs = [ gjs gtk3 at-spi2-core gsettings-desktop-schemas
