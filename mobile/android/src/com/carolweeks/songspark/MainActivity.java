@@ -1,0 +1,193 @@
+/*
+ * Song Spark for Android. Shows the app (assets/www) in a WebView and connects it to Android: the phone's
+ * own voice, TalkBack, the clipboard, saving songs and lyrics where you choose, and the Back button.
+ * The app needs no internet and asks for no permissions.
+ * Copyright (C) 2026 Carol and Josh (jhdrummer3). GNU AGPL v3 or later.
+ */
+package com.carolweeks.songspark;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.util.Base64;
+import android.view.accessibility.AccessibilityManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Locale;
+
+public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
+    // The app is served from this made-up https address so it can save settings
+    // (localStorage) like a normal web page.
+    private static final String HOST = "appassets.songspark.local";
+    private static final String START = "https://" + HOST + "/www/index.html";
+
+    private WebView web;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private static final int SAVE = 7;
+    // The request that waits until you have chosen where the file goes.
+    private int saving = 0;
+    // Android may close the app while you choose. Then the app starts afresh, and this is what the page still has to hear.
+    private boolean late = false, loaded = false;
+    private String lateWord = null;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setTextZoom(Math.round(getResources().getConfiguration().fontScale * 100));
+        web.setWebViewClient(new AssetClient());
+        web.setWebChromeClient(new android.webkit.WebChromeClient());
+        web.addJavascriptInterface(new Bridge(), "AppNative");
+        setContentView(web);
+        tts = new TextToSpeech(this, this);
+        if (state != null) { saving = state.getInt("saving", 0); late = saving != 0; }
+        if (state == null || web.restoreState(state) == null) web.loadUrl(START);
+    }
+
+    @Override
+    public void onInit(int status) {
+        if (status != TextToSpeech.SUCCESS) return;
+        tts.setLanguage(Locale.getDefault());
+        ttsReady = true;
+    }
+
+    private File waitingFile() { return new File(getCacheDir(), "save.tmp"); }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != SAVE || saving == 0) return;
+        final int id = saving; saving = 0;
+        final Uri to = result == RESULT_OK && data != null ? data.getData() : null;
+        if (to == null) { waitingFile().delete(); reply(id, true, "no"); return; }
+        new Thread(() -> {
+            try (InputStream in = new FileInputStream(waitingFile()); OutputStream out = getContentResolver().openOutputStream(to)) {
+                byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                reply(id, true, "yes");
+            } catch (Exception e) { reply(id, false, "not saved"); }
+            waitingFile().delete();
+        }).start();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); out.putInt("saving", saving); }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        web.evaluateJavascript("window.appPause && appPause()", null);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tts != null) tts.shutdown();
+        web.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        web.evaluateJavascript("window.appBack ? appBack() : false", value -> { if (!"true".equals(value)) finish(); });
+    }
+
+    /** Serves the app's own files from the APK. The page itself loads nothing from the internet. */
+    private class AssetClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            if (!HOST.equals(req.getUrl().getHost())) return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, null);
+            String path = req.getUrl().getPath();
+            if (path == null || path.contains("..")) return null;
+            try {
+                InputStream in = getAssets().open(path.substring(1));
+                return new WebResourceResponse(mime(path), "utf-8", in);
+            } catch (IOException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null);
+            }
+        }
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) { return !HOST.equals(req.getUrl().getHost()); }
+        @Override
+        public void onPageFinished(WebView view, String url) { loaded = true; sayLate(); }
+        private String mime(String p) {
+            if (p.endsWith(".html")) return "text/html";
+            if (p.endsWith(".js")) return "application/javascript";
+            if (p.endsWith(".css")) return "text/css";
+            if (p.endsWith(".png")) return "image/png";
+            return "application/octet-stream";
+        }
+    }
+
+    private void sayLate() { if (loaded && lateWord != null) { web.evaluateJavascript(lateWord, null); lateWord = null; } }
+
+    private void reply(final int id, final boolean ok, final String data) {
+        if (late) { late = false; runOnUiThread(() -> { lateWord = "window.appLate && appLate(" + ok + "," + JSONObject.quote(data == null ? "" : data) + ")"; sayLate(); }); return; }
+        final String js = "window.appReply && appReply(" + id + "," + ok + "," + JSONObject.quote(data == null ? "" : data) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    /** Functions the app can call as window.AppNative.*. */
+    private class Bridge {
+        /** Asks for something that takes time; the answer comes back through appReply(id, ok, data). */
+        @JavascriptInterface
+        public void request(final int id, final String method, final String argsJson) {
+            final JSONObject a;
+            try { a = new JSONObject(argsJson == null ? "{}" : argsJson); } catch (Exception e) { reply(id, false, "bad request"); return; }
+            switch (method) {
+                case "clipWrite": runOnUiThread(() -> { clip().setPrimaryClip(ClipData.newPlainText("Song Spark", a.optString("text"))); reply(id, true, "true"); }); return;
+                case "saveStart": reply(id, !waitingFile().exists() || waitingFile().delete(), "true"); return;
+                case "saveChunk":
+                    try (OutputStream out = new FileOutputStream(waitingFile(), true)) { out.write(Base64.decode(a.optString("data"), Base64.DEFAULT)); reply(id, true, "true"); } catch (Exception e) { reply(id, false, "no room"); }
+                    return;
+                case "saveEnd": runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a.optString("type")).putExtra(Intent.EXTRA_TITLE, a.optString("name"));
+                    try { saving = id; startActivityForResult(i, SAVE); } catch (Exception e) { saving = 0; reply(id, false, "no file app"); } }); return;
+                default: reply(id, false, "unknown");
+            }
+        }
+
+        private ClipboardManager clip() { return (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE); }
+
+        /** The app voice for short messages. urgent = interrupt what is being said now. */
+        @JavascriptInterface
+        public void speak(String text, float rate, boolean urgent) {
+            if (!ttsReady) return;
+            tts.setSpeechRate(Math.max(0.5f, Math.min(2.5f, rate)));
+            tts.speak(text, urgent ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "app");
+        }
+
+        @JavascriptInterface
+        public void stop() { if (ttsReady) tts.stop(); }
+
+        @JavascriptInterface
+        public boolean isScreenReaderOn() {
+            AccessibilityManager am = (AccessibilityManager) getSystemService(Context.ACCESSIBILITY_SERVICE);
+            return am != null && am.isEnabled() && am.isTouchExplorationEnabled();
+        }
+    }
+}
