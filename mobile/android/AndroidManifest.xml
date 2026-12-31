@@ -4,6 +4,10 @@
     package="com.carolweeks.songspark">
     <!-- Only for asking Claude to help with the lyrics, when you press a button for it. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only while you record yourself, after you press a button for it. The recordings stay in the app. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

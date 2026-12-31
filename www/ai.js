@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker: what is asked of an AI helper, and how its answer becomes lyrics. This file only makes the text of a
+// Melody Lyric Sparkler: what is asked of an AI helper, and how its answer becomes lyrics. This file only makes the text of a
 // request and reads the text of an answer. The windows send it, and they keep the key: it never comes in here.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSA = (function () {
@@ -9,9 +9,9 @@ var MODELS = [["claude-opus-5-6", "Claude Opus 5.6, the best writer"], ["claude-
 var LOCAL = "llama3.2:3b";   // the one that is offered when Ollama has none yet, about 2 gigabytes
 var SHAPES = { short: "verse, chorus, verse, chorus", normal: "verse, chorus, verse, chorus, bridge, chorus", long: "verse, verse, chorus, verse, chorus, bridge, verse, chorus, chorus" };
 function rules() {
-  return "You write song lyrics for Song Shaker, an app that puts the words to music and lets a computer voice sing them.\n\n" +
+  return "You write song lyrics for Melody Lyric Sparkler, an app that puts the words to music and lets a computer voice sing them.\n\n" +
     "So that they sing well:\n- Every line has 6 to 12 syllables, and lines that rhyme have about the same length.\n- Lines rhyme in pairs: the first with the second, the third with the fourth.\n- A verse or a chorus has 4 lines, a bridge 2 or 4.\n- The chorus has the same words each time. Write it out in full each time.\n- Use everyday English words. Write numbers as words. No notes for the players, nothing in round brackets, and no section without words.\n- Write new words. Do not use lines from songs that exist.\n\n" +
-    "Answer with the song and nothing else, in exactly this form:\nTitle: the name of the song\nStyle: one of " + SST.STYLES.map(function (s) { return s.id; }).join(", ") + "\nTheme: the nearest one of " + SSL.THEMES.map(function (t) { return t.id; }).join(", ") + "\n\n[Verse]\nthe lines, one on each line\n\n[Chorus]\nthe lines\n\nThe names for the parts are [Verse], [Before the chorus], [Chorus], [Bridge] and [Ending].";
+    "Answer with the song and nothing else, in exactly this form:\nTitle: the name of the song\nStyle: the genre of the song in one to three words, such as pop, country, hip hop, reggae or any other genre\nTheme: the nearest one of " + SSL.THEMES.map(function (t) { return t.id; }).join(", ") + "\n\n[Verse]\nthe lines, one on each line\n\n[Chorus]\nthe lines\n\nThe names for the parts are [Verse], [Before the chorus], [Chorus], [Bridge] and [Ending].";
 }
 var LINE = "You help someone write a song line by line. The app sings it with a computer voice, so every line has 6 to 12 syllables and uses everyday English words. Write new words, not lines from songs that exist. Answer with the lines only, one on each line, without numbers and without anything else.";
 // q: kind new, change or line. Gives { system, user }.
@@ -62,7 +62,9 @@ function song(text) {
   });
   // What an AI says after the song is not a part of it.
   for (var i = body.length - 1; i > 0; i--) if (/^(let me know|would you like|want me to|do you want|i hope|hope you|feel free|if you('d| would) like|this song|these lyrics|note:|enjoy)\b/i.test(body[i]) && !body[i - 1]) { body = body.slice(0, i); }
-  var r = SSL.read(body.join("\n")); o.parts = r.parts; o.cut = r.cut; o.style = (SST.STYLES.filter(function (s) { return s.id === o.style.toLowerCase().replace(/[^a-z]/g, ""); })[0] || {}).id || ""; o.theme = (SSL.THEMES.filter(function (t) { return t.id === o.theme.toLowerCase().replace(/[^a-z]/g, ""); })[0] || {}).id || ""; return o;
+  var r = SSL.read(body.join("\n")); o.parts = r.parts; o.cut = r.cut; var g = SSL.clean(o.style, 40), k = SSG.plain(g), x = k ? SSG.find(g) : { known: false }; o.style = o.genre = "";
+  // One of the styles of the app, or any other genre that it knows something about.
+  if (x.known) { var same = SST.STYLES.filter(function (s) { return s.id === k.replace(/ /g, "") || SSG.plain(s.name) === k; })[0]; o.style = same ? same.id : x.base; o.genre = same ? "" : g; } o.theme = (SSL.THEMES.filter(function (t) { return t.id === o.theme.toLowerCase().replace(/[^a-z]/g, ""); })[0] || {}).id || ""; return o;
 }
 function lines(text) { var out = []; strip(text).forEach(function (l) { l = l.replace(/^(?:\d+\s*[.):]|[-•–])\s*/, "").replace(/^["“]+|["”]+$/g, "").trim(); if (!l || /:$/.test(l) || SSL.headOf(l) || l.length > 160 || SSW.split(l).length < 2 || out.indexOf(l) >= 0) return; out.push(l); }); return out.slice(0, 8); }
 function models(j) { return (j && Array.isArray(j.models) ? j.models : []).map(function (m) { return String((m && m.name) || ""); }).filter(function (n) { return /^[\w.:\/-]{1,80}$/.test(n) && !/embed/.test(n); }).slice(0, 40); }

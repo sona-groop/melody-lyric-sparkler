@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker for Windows, Android and a web browser. The app itself (song.js), the lyrics,
+// Melody Lyric Sparkler for Windows, Android and a web browser. The app itself (song.js), the lyrics,
 // the tunes and the sounds are shared with Linux; this file shows the pages, plays, speaks, copies and saves.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 "use strict";
@@ -18,9 +18,10 @@ const host = (() => {
 const WINDOWS = host.platform === "windows", ANDROID = host.platform === "android", TEST = !!host.test;
 let stored = null; try { stored = JSON.parse(localStorage.getItem(KEY)); } catch (e) { stored = null; }
 const player = { cur: null, note: null, sound: null, buf: null, job: null };
-const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Song Shaker." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
+const plat = { name: host.platform, canQuit: WINDOWS, position: () => position(), saveTo: WINDOWS ? "The file goes in your Music folder, in the folder Melody Lyric Sparkler." : ANDROID ? "The phone asks where to put the file." : "The browser puts the file with your downloads." };
 // The key for the AI is kept apart from the songs: by Windows or Android, or on a web page in this browser.
 const KEYNAME = "song-spark-ai-key"; plat.local = WINDOWS;
+plat.mic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.indexedDB); plat.neural = WINDOWS && !!host.chiaki && host.chiaki !== "never"; plat.chiaki = host.chiaki === "ready" ? "ready" : "none";
 plat.hasKey = WINDOWS ? !!host.hasKey : ANDROID ? !!(window.AppNative.hasKey && window.AppNative.hasKey()) : (() => { try { return !!localStorage.getItem(KEYNAME); } catch (e) { return false; } })();
 const G = SS.newApp(stored, plat);
 function persist() { G.dirty = false; try { localStorage.setItem(KEY, JSON.stringify(G.store)); } catch (e) { console.log("not saved: " + e); } }
@@ -37,20 +38,60 @@ function playUi(name) { if (!audio()) return; if (!uiBuf[name]) uiBuf[name] = bu
 function position() { const c = player.cur; return c ? Math.max(0, ac.currentTime - c.t0) + c.from : 0; }
 function playSong(from) {
   stopSong(); if (!audio() || !player.sound) return; fade(player.note, 0.05); player.note = null; if (!player.buf) player.buf = buffer(player.sound);
-  const s = source(player.buf, vol()), c = { s, t0: ac.currentTime + 0.03, from }; s.onended = () => { if (player.cur === c) { player.cur = null; run(SS.act(G, "ended")); } }; s.start(c.t0, from); player.cur = c;
+  const s = source(player.buf, vol()), c = { s, t0: ac.currentTime + 0.03, from }; s.onended = () => { if (player.cur === c) { player.cur = null; if (taking) { finish(true); return; } run(SS.act(G, "ended")); } }; s.start(c.t0, from); player.cur = c;
 }
 function stopSong() { const c = player.cur; player.cur = null; if (c) fade(c.s, 0.06); }
 // The song is made a little at a time, so the page and the screen reader go on working.
+const lines = {};   // what Chiaki sang, kept for the next time
 function makeSong(plan) {
-  stopSong(); player.sound = player.buf = null; const job = player.job = SST.job(plan); let shown = 0;
-  const on = () => {
-    if (player.job !== job) return; let ok = false;
-    try { const t = performance.now(); while (!ok && performance.now() - t < 30) ok = job.step(); } catch (e) { console.log("making: " + e); player.job = null; run(SS.act(G, "made", false)); return; }
-    if (ok) { player.job = null; player.sound = job.sound; run(SS.act(G, "made", true)); return; }
-    const pct = Math.floor(job.done() * 10) * 10; if (pct !== shown) { shown = pct; run(SS.act(G, "progress", pct)); } setTimeout(on, 0);
-  };
-  setTimeout(on, 20);
+  stopSong(); player.sound = player.buf = null; const me = player.job = {}; let shown = 0; const going = () => player.job === me, bad = e => { if (!going()) return; console.error("making: " + e); player.job = null; singStop(); run(SS.act(G, "made", false)); }, rest = () => new Promise(r => setTimeout(r, 0));
+  const kind = plan.guide ? null : (SST.who(plan.singer) || {}).kind, share = kind === "neural" ? 0.9 : kind ? 0.5 : 0, tell = part => { const pct = Math.floor(part * 10) * 10; if (pct !== shown && going()) { shown = pct; run(SS.act(G, "progress", pct)); } };
+  lines.going = going; lines.rest = rest; lines.progress = p => tell(p * share); lines.take = take; lines.run = plat.neural && plat.chiaki === "ready" && kind ? (m, f, k) => host.call("sing", { m, f, k }) : null;
+  setTimeout(() => SST.voices(plan, lines).then(ok => {
+    if (kind) singStop(); if (!ok || !going()) return; const job = SST.job(plan);
+    const on = () => { if (!going()) return; let ok = false; try { const t = performance.now(); while (!ok && performance.now() - t < 30) ok = job.step(); } catch (e) { bad(e); return; } if (ok) { player.job = null; player.sound = job.sound; run(SS.act(G, "made", true)); return; } tell(share + job.done() * (1 - share)); setTimeout(on, 0); }; on();
+  }).catch(bad), 20);
 }
+function singStop() { if (plat.neural) host.call("singStop", {}).catch(() => {}); }
+if (host.onChiaki) host.onChiaki((what, value) => run(SS.act(G, "chiaki:" + what, value)));
+// ---- Your recordings: kept in this app or browser, on this device.
+const box = (how, f) => new Promise((res, rej) => { const o = indexedDB.open("song-shaker", 1); o.onupgradeneeded = () => o.result.createObjectStore("voices"); o.onerror = () => rej(o.error); o.onsuccess = () => { const t = o.result.transaction("voices", how), q = f(t.objectStore("voices")); t.oncomplete = () => { o.result.close(); res(q.result); }; t.onerror = t.onabort = () => { o.result.close(); rej(t.error); }; }; });
+const take = id => box("readonly", s => s.get(id)).then(b => SSY.unpack(b)).catch(() => null);
+function cleanVoices(keep) { if (plat.mic) box("readwrite", s => { const q = s.getAllKeys(); q.onsuccess = () => q.result.forEach(k => { if (!keep.includes(k)) s.delete(k); }); return q; }).catch(() => {}); }
+// ---- The microphone. It is only on between start and stop.
+const mic = {
+  async start() {
+    mic.stop(); const me = mic.now = { all: [], n: 0, t0: 0, fed: 0 }, st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }); if (mic.now !== me) { st.getTracks().forEach(t => t.stop()); return null; }
+    me.st = st; me.src = ac.createMediaStreamSource(st); me.pr = ac.createScriptProcessor(4096, 1, 1); me.mute = ac.createGain(); me.mute.gain.value = 0;
+    me.pr.onaudioprocess = ev => { const x = new Float32Array(ev.inputBuffer.getChannelData(0)), t = ac.currentTime; if (!me.n) me.t0 = t - x.length / ac.sampleRate; const gap = Math.round((t - me.t0) * ac.sampleRate) - me.n - x.length; if (gap > 8192) { me.all.push(new Float32Array(gap)); me.n += gap; } me.all.push(x); me.n += x.length; if (me.heard) me.heard(x); };
+    me.src.connect(me.pr); me.pr.connect(me.mute).connect(ac.destination); return me;
+  },
+  sound(me, from) { const x = new Float32Array(me.n); let at = 0; for (const b of me.all) { x.set(b, at); at += b.length; } const y = x.subarray(Math.min(x.length, Math.round(from * ac.sampleRate))); return ac.sampleRate === 48000 ? y : SSN.resample(y, ac.sampleRate, 48000); },
+  stop() { const m = mic.now; mic.now = null; if (!m || !m.st) return; m.pr.onaudioprocess = null; m.src.disconnect(); m.pr.disconnect(); m.st.getTracks().forEach(t => t.stop()); }
+};
+// Says a line with the voice of the app, and waits until it is said: a screen reader does not tell when it is ready.
+function sayLine(text) {
+  const el0 = $("status"); el0.setAttribute("aria-live", "off"); el0.textContent = text; if (!text || G.S.talk === "off" || TEST) return new Promise(r => setTimeout(r, 30)); const long = 1500 + text.split(/\s+/).length * 420 / G.S.rate;
+  if (ANDROID) { window.AppNative.speak(text, G.S.rate, true); return new Promise(r => { const t0 = Date.now(), on = setInterval(() => { const d = Date.now() - t0; if ((d > 600 && !(window.AppNative.isSpeaking && window.AppNative.isSpeaking())) || d > long * 2.5) { clearInterval(on); r(); } }, 100); }); }
+  return new Promise(r => { let over = false; const end = () => { if (!over) { over = true; r(); } }; if (!window.speechSynthesis) { el0.setAttribute("aria-live", "polite"); el0.textContent = text + "\u00a0"; setTimeout(end, long); return; } speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = G.S.rate; u.lang = "en-US"; u.onend = u.onerror = end; speechSynthesis.speak(u); setTimeout(end, long * 2); });
+}
+// A line: the app says it, a beep, you read, and silence ends it. A song: the band plays, and you sing.
+let taking = null;
+async function record(q) {
+  finish(false); const T = taking = { id: q.id, song: q.mode === "song", from: 0, at: 0, ear: SSY.ear() }, here = () => taking === T; audio();
+  if (q.text) { await sayLine(q.text); await new Promise(r => setTimeout(r, 120)); } if (!here()) return; let m = null; try { m = await mic.start(); } catch (e) { console.log("microphone: " + e.name); } if (!here()) return; if (!m) { answer(T, { why: "mic" }); return; } T.m = m;
+  T.wait = setTimeout(() => { if (here() && !m.n) answer(T, { why: "mic" }); }, 5000);
+  m.heard = x => {
+    if (!here()) return; if (!T.on) { T.on = true; if (T.song) { playSong(0); T.at = player.cur.t0 + (ac.outputLatency || ac.baseLatency || 0) + 0.02 - m.t0; } else { playUi("on"); T.from = m.n / ac.sampleRate + 0.35; } return; }
+    if (T.song || m.n / ac.sampleRate < T.from) return; const r = T.ear.feed(ac.sampleRate === 48000 ? x : SSN.resample(x, ac.sampleRate, 48000)); if (r) { m.heard = null; if (r === "done") playUi("off"); setTimeout(() => { if (here()) { if (r === "done") finish(true); else answer(T, { ok: false }); } }, 0); }
+  };
+}
+function finish(keep) {
+  const T = taking; if (!T) return; if (!keep) { taking = null; clearTimeout(T.wait); mic.stop(); if (window.speechSynthesis) speechSynthesis.cancel(); if (ANDROID && window.AppNative.stop) window.AppNative.stop(); return; }
+  if (!T.on) { answer(T, { ok: false }); return; } const x = mic.sound(T.m, T.from), r = SSY.check(x); r.at = T.at; if (!r.ok) { answer(T, r); return; } mic.stop(); stopSong(); clearTimeout(T.wait);
+  box("readwrite", s => s.put(SSY.pack(x), T.id)).catch(e => { console.log("recording: " + e); r.ok = false; }).then(() => { if (taking === T) answer(T, r); });
+}
+function answer(T, r) { taking = null; clearTimeout(T.wait); mic.stop(); stopSong(); setTimeout(() => run(SS.act(G, "rec", Object.assign(r, { id: T.id }))), 0); }
 // The AI helper. Windows and Android take the request there; a web page asks Claude itself.
 let asking = null;
 function keepKey(k) { if (WINDOWS || ANDROID) { host.call("keyKeep", { key: k }).catch(() => run(SS.act(G, "ai:lost"))); return; } try { if (k) localStorage.setItem(KEYNAME, k); else localStorage.removeItem(KEYNAME); } catch (e) { setTimeout(() => run(SS.act(G, "ai:lost")), 0); } }
@@ -88,7 +129,12 @@ function run(evs, fromRow) {
     if (e.stop) stopSong();
     if (e.play) playSong(e.play.from);
     if (e.once) once(SST.render(e.once));
-    if (e.unmake) player.job = null;
+    if (e.unmake) { player.job = null; singStop(); }
+    if (e.recs) cleanVoices(e.recs);
+    if (e.unrec) finish(e.unrec === "keep");
+    if (e.rec) record(e.rec);
+    if (e.hearrec) take(e.hearrec).then(x => { if (x) once({ l: x, r: x }); });
+    if (e.chiaki) host.call("chiaki", { what: e.chiaki }).catch(() => {});
     if (e.key !== undefined) keepKey(e.key);
     if (e.unai) stopAI();
     if (e.ai) askAI(e.ai);
@@ -197,13 +243,27 @@ document.addEventListener("keydown", ev => {
   const zone = t && t.parentNode && t.parentNode.dataset ? t.parentNode.dataset.zone || null : null, row = t && t.parentNode && t.parentNode.getAttribute && t.parentNode.getAttribute("role") === "toolbar" ? t.parentNode : null;
   if (row && /^(left|right|home|end)$/.test(k)) { const l = [...row.children], i = l.indexOf(t), n = k === "home" ? 0 : k === "end" ? l.length - 1 : i + (k === "left" ? -1 : 1); if (l[n]) { l[i].tabIndex = -1; l[n].tabIndex = 0; l[n].focus(); } ev.preventDefault(); return; }
   if (!zone && /^(enter|space)$/.test(k) && t && t !== document.body && !/^(H1|P)$/.test(t.tagName)) return;   // these press the button
-  audio(); const evs = SS.key(G, k, zone); if (evs) { ev.preventDefault(); run(evs); }
+  audio(); const evs = SS.key(G, k, zone, values()); if (evs) { ev.preventDefault(); run(evs); }
 });
 // The phone closed the app while you chose a place or a file; Android finished the work, and this is the answer.
 window.appLate = (ok, data) => run(SS.act(G, "saved", !ok ? "Sorry, the file could not be saved." : data === "yes" ? "The file is saved." : "Not saved."));
 window.appBack = () => { const v = SS.view(G); if (v.back) { act(v.back); return true; } return false; };
-window.appPause = () => { if (G.playing) { act("play"); } };
+window.appPause = () => { if (G.rec && mic.now && mic.now.st) act("me:away"); if (G.playing) { act("play"); } };
 
+// Your own voice, with a pretend microphone; and Chiaki, when the test has her file.
+async function voiceTest({ wait, must, shot, click, label, made }) {
+  const status = () => $("status").textContent, pick = (a, v) => { const i = SS.view(G).items.findIndex(x => x.act === a), s = nodes[i].querySelector("select"); must(s, "choice " + a); s.value = String(v); s.dispatchEvent(new Event("change")); }, open = async re => { for (let i = 0; i < 60 && G.rec && !mic.now; i++) await wait(50); must(mic.now, "the microphone is on"); };
+  const st = await navigator.mediaDevices.getUserMedia({ audio: true }); must(st.getAudioTracks().length === 1, "the microphone is allowed"); st.getTracks().forEach(t => t.stop()); must(await navigator.mediaDevices.getUserMedia({ video: true }).then(() => false, () => true), "the camera is not");
+  const P0 = SST.compose({ title: "", parts: [{ t: "verse", lines: ["Carol and Josh went down to the sea"] }] }, { style: "pop", singer: "man", seed: 1 }); P0.voc[0].notes.forEach((z, i) => { z.t = i * 0.5; z.d = 0.45; z.n = 45; }); P0.ev = []; P0.secs = 60 / P0.tempo * P0.voc[0].notes.length * 0.5 + 1.5; const b = SST.render(P0).l, x = new Float32Array(b.length + 48000 * 2.6); for (let i = 0; i < x.length; i++) x[i] = (Math.random() - 0.5) * 0.001; for (let i = 0; i < b.length; i++) x[i + 43200] += b[i] * 0.4;
+  // From here on, somebody talks into the pretend microphone every time it is on.
+  let voice = x; const real = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = async () => { const d = ac.createMediaStreamDestination(), s = ac.createBufferSource(); s.buffer = ac.createBuffer(1, voice.length, 48000); s.buffer.copyToChannel(voice, 0); s.connect(d); s.start(); return d.stream; };
+  act("page:music"); pick("m:singer", "meread"); click(/^P\./); must(shownId === "read" && /First read/.test(status()), "read first: " + shownId); await shot("s20-read"); click(/^R\. Start/); must(shownId === "recording", "recording"); await open(); await shot("s21-recording"); press2("Escape"); must(!taking && !mic.now && shownId === "read", "stopped, and the microphone is off");
+  click(/^R\. Start/); for (let i = 0; i < 1800 && G.rec; i++) await wait(50); must(!G.rec && shownId === "read" && /^All \d+ lines are read/.test(status()), "all lines are read: " + status()); const ids = SS.recs(G); must(ids.length >= 5 && (await Promise.all(ids.map(take))).every(y => y && y.length > 48000), "kept"); await shot("s22-read"); act("me:hear"); await wait(200); must(player.note, "hear a line"); click(/^P\. Make/); await made(); must(shownId === "song" && G.playing && G.plan.lead.filter(Boolean).length >= 6, "your voice sings: " + shownId); act("play");
+  act("page:music"); pick("m:singer", "mesing"); click(/^R\. /); must(shownId === "sing", "the page to sing"); click(/^R\. Start/); await made(); must(shownId === "recording" && G.rec.mode === "sing", "recording a song"); await open(); for (let i = 0; i < 200 && position() < 3; i++) await wait(50); await shot("s23-singing"); click(/^Stop, and keep/); for (let i = 0; i < 100 && G.rec; i++) await wait(50); await made(); const t = SS.song(G).voice.take; must(t && t.at > 0 && t.at < 1 && shownId === "song" && G.plan.take && !mic.now, "the song with your singing, began at " + (t && t.at)); act("play");
+  voice = new Float32Array(48000 * 9); act("page:read"); act("me:one"); for (let i = 0; i < 800 && G.rec; i++) await wait(50); must(!G.rec && /I did not hear you/.test(status()), "silence: " + status()); navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); }; act("me:one"); for (let i = 0; i < 100 && G.rec; i++) await wait(50); must(/microphone does not work/.test(status()), "no microphone: " + status()); navigator.mediaDevices.getUserMedia = real; cleanVoices(ids.slice(0, 1)); await wait(200); must(await take(ids[0]) && !await take(ids[1]), "old recordings go");
+  act("page:music"); if (plat.neural) { pick("m:singer", "chiaki"); click(/^P\./); must(shownId === "chiaki", "get Chiaki first: " + shownId); await shot("s24-chiaki"); if (host.testChiaki) { click(/^Download/); await wait(200); act("chiaki:stop"); await wait(300); click(/^Download/); for (let i = 0; i < 2400 && plat.chiaki === "getting"; i++) await wait(50); must(plat.chiaki === "ready", "she is here: " + status()); act("page:music"); const t0 = performance.now(); let beats = 0; const beat = setInterval(() => beats++, 20); click(/^P\./); for (let i = 0; i < 6000 && G.making; i++) await wait(50); clearInterval(beat); const s = (performance.now() - t0) / 1000; must(shownId === "song" && G.plan.lead.length === G.plan.voc.length, "Chiaki sings: " + status()); must(beats > s * 5, "the window goes on working: " + beats + " in " + s); console.warn("Chiaki sang " + G.plan.secs.toFixed(0) + " seconds in " + s.toFixed(0)); act("play"); act("page:chiaki"); click(/^Take Chiaki/); act("page:music"); } }
+  pick("m:singer", "man"); function press2(key) { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }
+}
 // The AI helper, with a pretend AI on this computer (tests/fake_ai.py).
 async function aiTest({ wait, must, shot, click, label, text }) {
   const box = id => document.querySelector('[data-entry="' + id + '"]'), done = async () => { for (let i = 0; i < 200 && G.asking; i++) await wait(50); must(!G.asking, "an answer in time"); await wait(60); }, status = () => $("status").textContent, pick = v => { const s = document.querySelector("select"); s.value = v; s.dispatchEvent(new Event("change")); };
@@ -222,10 +282,10 @@ window.appSelfTest = async () => {
   must(/^1\. Make lyrics/.test(label()), "starts on the first button: " + label()); await shot("s1-home"); click(/^1\./); must(shownId === "make", "make"); box("name").value = "Carol"; box("thing").value = "the old blue truck"; const th = document.querySelector("select"); th.value = "road"; th.dispatchEvent(new Event("change")); must(box("name").value === "Carol", "the boxes stay"); await shot("s2-make"); click(/^Write the lyrics/);
   must(shownId === "lyrics" && /Carol/.test(text()) && /the old blue truck/.test(text()), "lyrics with the name: " + text()); must(/^Verse 1\. /.test(label()), "first line: " + label()); await shot("s3-lyrics"); press("ArrowDown"); must(!/^Verse/.test(label()), "down: " + label()); const t0 = text(); press("n"); must(text() !== t0, "other lines"); press("z", { ctrlKey: true }); must(text() === t0, "undone");
   press("Enter"); must(shownId === "line" && document.activeElement === box("line"), "the box: " + label()); await shot("s4-line"); const idea = cells("ideas")[0]; if (idea) { idea.click(); must(box("line").value === idea.getAttribute("aria-label"), "an idea goes in the box"); } box("line").value = "We sang along with every song"; click(/^Hear it sung/); must(player.note, "sings one line"); click(/^Keep it/); must(shownId === "lyrics" && label() === "We sang along with every song", "kept: " + label());
-  click(/^M\. Add the music/); const sel = document.querySelectorAll("select"); sel[0].value = "folk"; sel[0].dispatchEvent(new Event("change")); must(SS.song(G).M.style === "folk", "style"); await shot("s5-music"); const start = performance.now(); click(/^P\. Make the song/); must(shownId === "making", "making"); await shot("s6-making"); await made(); const secs = (performance.now() - start) / 1000; must(shownId === "song" && G.playing && player.cur, "the song plays: " + shownId);
+  click(/^M\. Add the music/); box("genre").value = "Celtic punk"; click(/^Use this genre/); must(SS.song(G).M.genre === "Celtic punk" && document.querySelector("select").value === "own" && /Celtic punk/.test(document.querySelector("select").textContent), "a typed genre"); await shot("s5-genre"); box("genre").value = "slow zydeco"; click(/^L\. Back/); press("m"); must(SS.song(G).M.genre === "slow zydeco" && box("genre").value === "slow zydeco", "another button keeps the box"); const sel = document.querySelectorAll("select"); sel[0].value = "folk"; sel[0].dispatchEvent(new Event("change")); must(SS.song(G).M.style === "folk" && !SS.song(G).M.genre && box("genre").value === "", "style"); await shot("s5-music"); const start = performance.now(); click(/^P\. Make the song/); must(shownId === "making", "making"); await shot("s6-making"); await made(); const secs = (performance.now() - start) / 1000; must(shownId === "song" && G.playing && player.cur, "the song plays: " + shownId);
   await wait(700); const p = position(); must(p > 0.3 && p < 3, "time goes on: " + p); press("."); must(position() > p + 9, "10 seconds on: " + position()); await wait(300); must(document.querySelector(".now"), "marked"); act("play"); must(!player.cur && G.pos > 9, "stops"); act("play"); await wait(200); must(position() > 9, "goes on from there"); cells("parts")[2].click(); await wait(100); must(Math.abs(position() - SST.secOf(G.plan, G.plan.parts[2].at)) < 1.5, "from a part"); await shot("s7-song"); playSong(G.plan.secs - 0.6); for (let i = 0; i < 60 && G.playing; i++) await wait(50); must(!G.playing, "the end is noticed");
   click(/^S\. Save/); if (WINDOWS) for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); for (let i = 0; i < 60 && !G.saved; i++) await wait(50); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } await shot("s8-save");
   act("page:write"); box("words").value = "Carol and Josh went down to the sea\nThey sang to the fish and the fish sang to me\n\nSing it again\nUnder the rain\n\nThe boat was too small and the waves were too tall\nBut nobody minded the water at all\n\nSing it again\nUnder the rain"; await shot("s9-write"); click(/^Use these words/); must(SS.song(G).parts.map(q => q.t).join() === "verse,chorus,verse,chorus" && SS.song(G).title === "Sing it again", "finds the chorus");
-  for (const a of ["all", "mine", "settings", "help"]) { act("page:" + a); await shot("s10-" + a); } act("set:contrast", true); act("set:large", true); act("page:lyrics"); await shot("s11-contrast"); if (host.testAI) await aiTest({ wait, must, shot, click, label, text }); must(JSON.parse(localStorage.getItem(KEY)).songs.length === (host.testAI ? 5 : 2), "saved songs"); return "OK 2 songs, made in " + secs.toFixed(1) + " seconds";
+  for (const a of ["all", "mine", "settings", "help"]) { act("page:" + a); await shot("s10-" + a); } act("set:contrast", true); act("set:large", true); act("page:lyrics"); await shot("s11-contrast"); act("page:lyrics"); await voiceTest({ wait, must, shot, click, label, made }); if (host.testAI) await aiTest({ wait, must, shot, click, label, text }); must(JSON.parse(localStorage.getItem(KEY)).songs.length === (host.testAI ? 5 : 2), "saved songs"); return "OK 2 songs, made in " + secs.toFixed(1) + " seconds";
 };
 run(SS.start(G)); if (!shownId) render();

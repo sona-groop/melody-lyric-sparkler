@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Song Shaker for Linux: build and install it for your user, with a menu entry.
+# Melody Lyric Sparkler for Linux: build and install it for your user, with a menu entry.
 # Copyright (C) 2026 Carol and Josh (jhdrummer3).
 #
 # From a copy of the source:   bash scripts/build-linux.sh
 # Or download and install the newest version in one step:
-#   curl -fsSL https://raw.githubusercontent.com/sona-groop/song-shaker/main/scripts/build-linux.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/sona-groop/melody-lyric-sparkler/main/scripts/build-linux.sh | bash
 #
 # With Nix (Sona, NixOS) it builds with Nix and adds it to your Nix profile.
 # Elsewhere (Arch, Debian, Ubuntu, Fedora) it installs what the app needs with the
 # system's own package manager, asking for your password with sudo only when something
-# is missing. Then it copies the app into ~/.local/share/song-shaker-program.
+# is missing. Then it copies the app into ~/.local/share/melody-lyric-sparkler-program.
 # Your songs and settings are not touched.
 set -euo pipefail
 
-REPO=sona-groop/song-shaker
-APP=song-shaker
+REPO=sona-groop/melody-lyric-sparkler
+APP=melody-lyric-sparkler
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 BIN=$HOME/.local/bin
 say() { printf '%s\n' "$*"; }
@@ -23,7 +23,7 @@ die() { say "Error: $*" >&2; exit 1; }
 
 case "$(uname -s)" in
   Linux) ;;
-  *) die "this script is for Linux. Windows has SongShaker-Setup.exe on the GitHub release page." ;;
+  *) die "this script is for Linux. Windows has MelodyLyricSparkler-Setup.exe on the GitHub release page." ;;
 esac
 
 # Run from a copy of the source? Then install that copy; else download it.
@@ -32,9 +32,9 @@ WORK=""
 if [ -f "$HERE/../www/song.js" ]; then
   SRC=$(cd "$HERE/.." && pwd)
 else
-  WORK=$(mktemp -d "${TMPDIR:-/tmp}/song-shaker-build.XXXXXX")
+  WORK=$(mktemp -d "${TMPDIR:-/tmp}/melody-lyric-sparkler-build.XXXXXX")
   trap 'rm -rf "$WORK"' EXIT
-  say "Downloading Song Shaker from GitHub (about 1 MB; it makes its own sounds)."
+  say "Downloading Melody Lyric Sparkler from GitHub (about 1 MB; it makes its own sounds)."
   curl -fsSL --retry 3 "https://github.com/$REPO/archive/refs/heads/main.tar.gz" | tar xz -C "$WORK"
   SRC=$(echo "$WORK"/*/); SRC=${SRC%/}
 fi
@@ -45,13 +45,13 @@ if command -v nix-build >/dev/null && [ -z "${BP_NO_NIX:-}" ]; then
   NIX="nix --extra-experimental-features nix-command"
   if [ -f "$HOME/.nix-profile/manifest.json" ] && command -v nix >/dev/null; then
     $NIX profile remove "$APP" >/dev/null 2>&1 || true
-    $NIX profile remove song-spark >/dev/null 2>&1 || true   # its name before 1.2.0
+    for old in song-spark song-shaker song-sparks sparkling-song-studio; do $NIX profile remove "$old" >/dev/null 2>&1 || true; done   # its names before 1.7.0
     $NIX profile add "$OUT" 2>/dev/null || $NIX profile install "$OUT"
   else
-    nix-env -e song-spark >/dev/null 2>&1 || true   # its name before 1.2.0
+    for old in song-spark song-shaker song-sparks sparkling-song-studio; do nix-env -e "$old" >/dev/null 2>&1 || true; done   # its names before 1.7.0
     nix-env -i "$OUT" >/dev/null
   fi
-  say "Installed. Open Song Shaker from the menu, or run: $APP"
+  say "Installed. Open Melody Lyric Sparkler from the menu, or run: $APP"
   exit 0
 fi
 
@@ -73,7 +73,7 @@ if needs_packages; then
     *) pm="" ;;
   esac
   if [ -n "$pm" ]; then
-    say "Installing what Song Shaker needs from your system's packages: $pkgs"
+    say "Installing what Melody Lyric Sparkler needs from your system's packages: $pkgs"
     su=""
     if [ "$(id -u)" != 0 ]; then
       if { true </dev/tty; } 2>/dev/null; then say "This needs your password."; su=sudo; else su="sudo -n"; fi
@@ -82,6 +82,15 @@ if needs_packages; then
     # shellcheck disable=SC2086
     $su $pm $pkgs || say "Could not install them by itself; the list below says what to install."
   fi
+fi
+# The singer Chiaki needs ONNX Runtime. The app gets that itself, but not for the newest Python of Fedora, which has a package of its own.
+if command -v dnf >/dev/null 2>&1 && ! python3 -c 'import onnxruntime' >/dev/null 2>&1 && ! python3 -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))' >/dev/null 2>&1; then
+  say "Installing python3-onnxruntime from your system's packages, for the singer Chiaki."
+  su=""
+  if [ "$(id -u)" != 0 ]; then
+    if { true </dev/tty; } 2>/dev/null; then say "This needs your password."; su=sudo; else su="sudo -n"; fi
+  fi
+  $su dnf install -y python3-onnxruntime python3-numpy || say "Could not install it. Melody Lyric Sparkler works without it, but Chiaki cannot sing."
 fi
 say "Checking what the app needs."
 command -v gjs >/dev/null || die "GJS is missing. On Debian or Ubuntu: sudo apt install gjs. On Fedora: sudo dnf install gjs. On Arch: sudo pacman -S gjs."
@@ -98,15 +107,17 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 command -v espeak-ng >/dev/null || command -v spd-say >/dev/null || say "Note: no computer voice found. Install espeak-ng or speech-dispatcher to hear the app's short messages."
 
-# The app was called Song Spark before 1.2.0: take away the old copy, starter and menu entry.
-# Songs and settings stay in ~/.config/song-spark, and Song Shaker uses them.
-rm -rf "$DATA/song-spark-program" "$BIN/song-spark" "$DATA/applications/org.sona.SongSpark.desktop" "$DATA/icons/hicolor/scalable/apps/org.sona.SongSpark.svg"
-D=$DATA/song-shaker-program
+# The app was called Song Spark before 1.2.0, Song Shaker before 1.5.0, Song Sparks before 1.6.0, and Sparkling Song Studio before 1.7.0: take away the old copy, starter and menu entry.
+# Songs and settings stay in ~/.config/song-spark, recordings and Chiaki in ~/.local/share/song-shaker, and Melody Lyric Sparkler uses them.
+for old in song-spark:SongSpark song-shaker:SongShaker song-sparks:SongSparks sparkling-song-studio:SparklingSongStudio; do
+  rm -rf "$DATA/${old%%:*}-program" "$BIN/${old%%:*}" "$DATA/applications/org.sona.${old#*:}.desktop" "$DATA/icons/hicolor/scalable/apps/org.sona.${old#*:}.svg"
+done
+D=$DATA/melody-lyric-sparkler-program
 say "Installing into $D."
 rm -rf "$D.new"
 mkdir -p "$D.new/www" "$D.new/linux" "$BIN" "$DATA/applications" "$DATA/icons/hicolor/scalable/apps"
-cp "$SRC"/www/dict.js "$SRC"/www/words.js "$SRC"/www/lyrics.js "$SRC"/www/theory.js "$SRC"/www/synth.js "$SRC"/www/voice.js "$SRC"/www/tune.js "$SRC"/www/ai.js "$SRC"/www/song.js "$D.new/www/"
-cp "$SRC"/linux/main.js "$SRC"/linux/speak_helper.py "$SRC"/linux/app_voices.py "$SRC"/linux/ai_helper.py "$D.new/linux/"
+cp "$SRC"/www/dict.js "$SRC"/www/words.js "$SRC"/www/lyrics.js "$SRC"/www/theory.js "$SRC"/www/synth.js "$SRC"/www/voice.js "$SRC"/www/neural.js "$SRC"/www/yourvoice.js "$SRC"/www/genre.js "$SRC"/www/tune.js "$SRC"/www/ai.js "$SRC"/www/song.js "$D.new/www/"
+cp "$SRC"/linux/main.js "$SRC"/linux/speak_helper.py "$SRC"/linux/app_voices.py "$SRC"/linux/ai_helper.py "$SRC"/linux/singer_helper.py "$D.new/linux/"
 cp "$SRC/LICENSE" "$D.new/"
 rm -rf "$D"; mv "$D.new" "$D"
 cat > "$BIN/$APP" <<SH
@@ -114,8 +125,8 @@ cat > "$BIN/$APP" <<SH
 exec gjs "$D/linux/main.js" "\$@"
 SH
 chmod +x "$BIN/$APP"
-cp "$SRC/data/org.sona.SongShaker.svg" "$DATA/icons/hicolor/scalable/apps/"
-sed "s|^Exec=.*|Exec=$BIN/$APP|" "$SRC/data/org.sona.SongShaker.desktop" > "$DATA/applications/org.sona.SongShaker.desktop"
+cp "$SRC/data/org.sona.MelodyLyricSparkler.svg" "$DATA/icons/hicolor/scalable/apps/"
+sed "s|^Exec=.*|Exec=$BIN/$APP|" "$SRC/data/org.sona.MelodyLyricSparkler.desktop" > "$DATA/applications/org.sona.MelodyLyricSparkler.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$DATA/applications" 2>/dev/null || true
-say "Installed. Open Song Shaker from the menu, or run: $BIN/$APP"
+say "Installed. Open Melody Lyric Sparkler from the menu, or run: $BIN/$APP"
 case ":$PATH:" in *":$BIN:"*) ;; *) say "Note: $BIN is not on your PATH, so use the full path above or the menu." ;; esac

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Song Shaker. Copyright (C) 2026 Carol and Josh (jhdrummer3).
+# Melody Lyric Sparkler. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # The listener of accessibility-test.sh. Run it only through that script: it makes the private folders first.
 import os, subprocess, sys, time
 T, D = os.environ["TEST_DIR"], os.environ["DISPLAY"]
@@ -38,7 +38,7 @@ def settle(s=0.35):
 def x(*a): return subprocess.run(["xdotool", *a], capture_output=True, text=True).stdout.strip()
 win = ""
 for _ in range(60):
-    settle(0.2); win = x("search", "--onlyvisible", "--name", "Song Shaker").split("\n")[0]
+    settle(0.2); win = x("search", "--onlyvisible", "--name", "Melody Lyric Sparkler").split("\n")[0]
     if win: break
 assert win, "no window: " + open(T + "/log").read()[-500:]
 x("windowfocus", win); settle(1.5)
@@ -89,6 +89,20 @@ must(names().startswith("One two three four"), "the song page: " + names()); mus
 for k, t in (("s", "Save"),): press(k, 0.8); must(t in names(), names()); tabs("Save"); press("Escape", 0.6)
 press("Escape", 0.6); press("3", 0.8); h = [t for t in walk(frame(), []) if t[4]]; must("AI helper" in names() and h and h[0][1].startswith("What is the song about"), "the AI page: %s %s" % (names(), h)); tabs("AI helper"); press("Escape", 0.6)
 press("l", 0.8); press("h", 0.8); must("Ask an AI" in names(), names()); tabs("AI, change"); press("Escape", 0.6)
+press("Escape", 0.6); press("m", 0.8)
+h = press("Tab"); must(h and "any genre" in h[1], "the genre box: %s" % (h,)); x("type", "slow zydeco"); heard.clear(); press("Return", 1.0); must("zydeco" in " ".join(t[1] for t in walk(frame(), []) if t[0] == "combo box"), "a typed genre is chosen"); tabs("Music, a typed genre"); press("Escape", 0.6); press("m", 0.8)
+for _ in range(3): press("Tab")
+press("End", 0.6)   # who sings: the last one, then up to the voices that are you, and to Chiaki
+for ups, sure, k, page in ((2, "Me: I read it", "r", "Read the lyrics"), (1, "Me: I sing it", "r", "Sing One"), (1, "Chiaki", "p", "Chiaki")):
+    for _ in range(ups): x("key", "Up"); settle(0.5)
+    h = [t for t in walk(frame(), []) if t[0] == "combo box" and t[1].startswith("Who sings")]; must(h and sure in h[0][1], "who sings: %s" % h); press("Tab"); x("key", "Tab"); settle(0.3); tabs("Music, " + sure); press("Escape", 0.6); press("m", 0.8)
+    for _ in range(12):   # to a button first: letters in a list choose something in the list
+        h = press("Tab", 0.09)
+        if h and h[0] in ("push button", "button"): break
+    press(k, 1.0); must(page in names(), "%s: %s" % (sure, names())); tabs(names())
+    if page.startswith("Read"): h = press("Tab"); must(all(t[1].strip() for t in walk(frame(), []) if t[0] in ("push button", "button")), "lines have names")
+    press("Escape", 0.6); must("Music" in names(), "back at the music: " + names()); press("Escape", 0.6); press("m", 0.8)
+    for _ in range(3): press("Tab")
 press("Escape", 0.6); press("o", 0.8); must("My songs" in names(), names()); tabs("My songs"); press("Escape", 0.6); press("F1", 0.8); must("Help" in names(), names()); tabs("Help"); press("Escape", 0.6)
 app.terminate(); log = open(T + "/log").read(); must("JS ERROR" not in log and "CRITICAL" not in log, "errors: " + log[-600:]); launcher.terminate()
 print("%d checks, %d not ok" % (n, len(bad))); sys.exit(1 if bad else 0)

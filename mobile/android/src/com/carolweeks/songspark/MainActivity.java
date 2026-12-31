@@ -1,5 +1,5 @@
 /*
- * Song Shaker for Android. Shows the app (assets/www) in a WebView and connects it to Android: the phone's
+ * Melody Lyric Sparkler for Android. Shows the app (assets/www) in a WebView and connects it to Android: the phone's
  * own voice, TalkBack, the clipboard, saving songs and lyrics where you choose, and the Back button.
  * The page itself never uses the internet. Only when you ask Claude for help, this file takes the request there.
  * Copyright (C) 2026 Carol and Josh (jhdrummer3). GNU AGPL v3 or later.
@@ -11,12 +11,15 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.view.accessibility.AccessibilityManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -49,7 +52,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private volatile boolean ttsReady = false;
     // The request to Claude that is on its way, so that it can be stopped.
     private volatile HttpURLConnection asking = null;
-    private static final int SAVE = 7;
+    private static final int SAVE = 7, MIC = 8;
+    // The page asked for the microphone, and Android asks you.
+    private PermissionRequest micAsk = null;
     // The request that waits until you have chosen where the file goes.
     private int saving = 0;
     // Android may close the app while you choose. Then the app starts afresh, and this is what the page still has to hear.
@@ -68,7 +73,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(Math.round(getResources().getConfiguration().fontScale * 100));
         web.setWebViewClient(new AssetClient());
-        web.setWebChromeClient(new android.webkit.WebChromeClient());
+        web.setWebChromeClient(new Mic());
         web.addJavascriptInterface(new Bridge(), "AppNative");
         setContentView(web);
         tts = new TextToSpeech(this, this);
@@ -121,6 +126,28 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         web.evaluateJavascript("window.appBack ? appBack() : false", value -> { if (!"true".equals(value)) finish(); });
+    }
+
+    /** The page may use the microphone, and nothing else, and only when you allow it. */
+    private class Mic extends WebChromeClient {
+        @Override
+        public void onPermissionRequest(PermissionRequest r) {
+            String[] w = r.getResources(); String host = r.getOrigin() == null ? null : r.getOrigin().getHost();
+            if (!HOST.equals(host) || w.length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(w[0])) { r.deny(); return; }
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { r.grant(w); return; }
+            if (micAsk != null) micAsk.deny();
+            micAsk = r; requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, MIC);
+        }
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest r) { if (micAsk == r) micAsk = null; }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code != MIC || micAsk == null) return;
+        PermissionRequest r = micAsk; micAsk = null;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) r.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE }); else r.deny();
     }
 
     /** Serves the app's own files from the APK. The page itself loads nothing from the internet. */
@@ -193,7 +220,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             final JSONObject a;
             try { a = new JSONObject(argsJson == null ? "{}" : argsJson); } catch (Exception e) { reply(id, false, "bad request"); return; }
             switch (method) {
-                case "clipWrite": runOnUiThread(() -> { clip().setPrimaryClip(ClipData.newPlainText("Song Shaker", a.optString("text"))); reply(id, true, "true"); }); return;
+                case "clipWrite": runOnUiThread(() -> { clip().setPrimaryClip(ClipData.newPlainText("Melody Lyric Sparkler", a.optString("text"))); reply(id, true, "true"); }); return;
                 case "saveStart": reply(id, !waitingFile().exists() || waitingFile().delete(), "true"); return;
                 case "saveChunk":
                     try (OutputStream out = new FileOutputStream(waitingFile(), true)) { out.write(Base64.decode(a.optString("data"), Base64.DEFAULT)); reply(id, true, "true"); } catch (Exception e) { reply(id, false, "no room"); }
@@ -223,6 +250,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         @JavascriptInterface
         public void stop() { if (ttsReady) tts.stop(); }
+
+        @JavascriptInterface
+        public boolean isSpeaking() { return ttsReady && tts.isSpeaking(); }
 
         @JavascriptInterface
         public boolean isScreenReaderOn() {

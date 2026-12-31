@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Song Shaker: how words sound. Looks words up in the dictionary (dict.js), guesses the ones that are not
+// Melody Lyric Sparkler: how words sound. Looks words up in the dictionary (dict.js), guesses the ones that are not
 // there, parts them into syllables, and finds rhymes. Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SSW = (function () {
 "use strict";
