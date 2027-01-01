@@ -93,7 +93,7 @@ if 'b' in PART:
         settle(0.2)
         if "Making" not in names() and "Music" not in names(): break
     must(names().startswith("One two three four"), "the song page: " + names()); must(heard and "Stop" in heard[-1][1], "the focus is on Stop: %s" % heard); heard.clear(); settle(1.5); must(not heard, "nothing jumps while it plays: %s" % heard); press("p", 0.6); tabs("Song")
-    for k, t in (("s", "Save"),): press(k, 0.8); must(t in names(), names()); tabs("Save"); press("Escape", 0.6)
+    for k, t in (("s", "Download"),): press(k, 0.8); must(t in names(), names()); tabs("Download"); press("Escape", 0.6)
 else:
     press("m", 0.8)
     heard.clear(); x("key", "p"); 
@@ -120,6 +120,7 @@ if 'c' in PART:
 if 'd' in PART:
     press("Escape", 0.6); press("o", 0.8); must("My songs" in names(), names()); tabs("My songs"); press("Escape", 0.6); press("F1", 0.8); must("Help" in names(), names()); tabs("Help"); press("Escape", 0.6)
     press("k", 0.8); must("My tracks" in names(), names()); tabs("My tracks"); press("Escape", 0.6)
+    press("n", 0.8); must("Song links" in names(), names()); tabs("Song links"); press("Escape", 0.6)
     h = press("u", 0.8); must("Make an account" in names() and h and h[0] == "text" and h[1] == "Your name", "the name box: %s" % (h,)); tabs("Make an account"); press("Escape", 0.6); press("u", 0.8)
     x("type", "Josh"); h = press("Tab"); must(h and h[0] == "password text" and "Password" in h[1], "the password box: %s" % (h,)); x("type", "drum1"); press("Tab"); x("type", "drum1"); h = press("Tab"); must(h and "hint" in h[1], "the hint box: %s" % (h,)); press("Return", 1.2); must("Melody Sparkler" in names(), "signed in: " + names())
     h = press("u", 0.8); must("My account" in names(), names()); tabs("My account"); press("Escape", 0.6); press("u", 0.8); h = press("Return", 1.2); must("Sign in" in names() and h and h[0] == "combo box" and "Josh" in h[1], "sign in: %s %s" % (names(), h)); tabs("Sign in"); press("Escape", 0.4)

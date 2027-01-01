@@ -41,7 +41,7 @@ Read what an AI wrote before you share it. It can make mistakes, or write a line
 - **Who sings**: one of five built-in singers, Chiaki with her real voice, or you. See below.
 - The strong parts of your words fall on the strong beats, and each verse has the same tune, like a real song.
 - **Another tune** gives the same words new music. Choose the speed, the key, and how loud the band is.
-- **Save** the song as a WAV sound file, as MIDI with the words for other music programs, or the lyrics as text.
+- **Download** the song as a WAV sound file, as MIDI with the words for other music programs, or the lyrics as text.
 
 ## As many songs as you like
 
@@ -52,9 +52,13 @@ large collection, of a few thousand songs, does not fit in the phone's own backu
 ## My tracks, your progress, and signing in
 
 - **My tracks**: when a song is finished, it goes to My tracks by itself, with its sound. K on the first page goes there. Play a
-  track, save it as a WAV file, open its lyrics and music, or delete it. A song you change and make again is a new track, so you
+  track, download it as a WAV file or as a smaller FLAC file, download all of them on a computer, open its lyrics and music, or delete it. A song you change and make again is a new track, so you
   can compare. The sound is packed as FLAC, without loss at 16 bits; a song of 3 minutes takes about 20 megabytes. You can turn
   this off in the settings. Songs that you finished before version 2.0.0 get a track when you make them again.
+- **Links**: C copies a link to a song, for a message or an email. Whoever opens it gets a web page that makes the same song and
+  plays it, without the app. The words and the tune are inside the link; the song is not uploaded, but everyone with the link can
+  read and hear it. Your recorded voice does not go along, and Chiaki does not sing on the web page. A link can also be pasted
+  in the app, on the page Song links.
 - **Your progress**: everything is saved by itself. Control S, or the button Save my progress, saves it now and says that it
   worked. When you open the app again, the first button goes on where you were. A finished song is not made again: it plays at once.
 - **Sign in**: you can make an account with a name and a password. Nobody has to. The songs you have go with the first account.
