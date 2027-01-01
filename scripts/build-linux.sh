@@ -116,7 +116,7 @@ D=$DATA/melody-sparkler-program
 say "Installing into $D."
 rm -rf "$D.new"
 mkdir -p "$D.new/www" "$D.new/linux" "$BIN" "$DATA/applications" "$DATA/icons/hicolor/scalable/apps"
-cp "$SRC"/www/dict.js "$SRC"/www/words.js "$SRC"/www/lyrics.js "$SRC"/www/theory.js "$SRC"/www/synth.js "$SRC"/www/voice.js "$SRC"/www/neural.js "$SRC"/www/yourvoice.js "$SRC"/www/genre.js "$SRC"/www/tune.js "$SRC"/www/ai.js "$SRC"/www/song.js "$D.new/www/"
+cp "$SRC"/www/dict.js "$SRC"/www/words.js "$SRC"/www/lyrics.js "$SRC"/www/theory.js "$SRC"/www/synth.js "$SRC"/www/voice.js "$SRC"/www/neural.js "$SRC"/www/yourvoice.js "$SRC"/www/genre.js "$SRC"/www/tune.js "$SRC"/www/ai.js "$SRC"/www/track.js "$SRC"/www/song.js "$D.new/www/"
 cp "$SRC"/linux/main.js "$SRC"/linux/speak_helper.py "$SRC"/linux/app_voices.py "$SRC"/linux/ai_helper.py "$SRC"/linux/singer_helper.py "$D.new/linux/"
 cp "$SRC/LICENSE" "$D.new/"
 rm -rf "$D"; mv "$D.new" "$D"

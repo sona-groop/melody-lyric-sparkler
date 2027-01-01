@@ -49,6 +49,21 @@ There is no limit to the number of songs, only the room on your device. Ten thou
 shows 50 at a time and goes on by itself, and a box finds a song by a word from its name or its lyrics. On Android, a very
 large collection, of a few thousand songs, does not fit in the phone's own backup.
 
+## My tracks, your progress, and signing in
+
+- **My tracks**: when a song is finished, it goes to My tracks by itself, with its sound. K on the first page goes there. Play a
+  track, save it as a WAV file, open its lyrics and music, or delete it. A song you change and make again is a new track, so you
+  can compare. The sound is packed as FLAC, without loss at 16 bits; a song of 3 minutes takes about 20 megabytes. You can turn
+  this off in the settings. Songs that you finished before version 2.0.0 get a track when you make them again.
+- **Your progress**: everything is saved by itself. Control S, or the button Save my progress, saves it now and says that it
+  worked. When you open the app again, the first button goes on where you were. A finished song is not made again: it plays at once.
+- **Sign in**: you can make an account with a name and a password. Nobody has to. The songs you have go with the first account.
+  Everyone who uses the device can have an account, with songs, tracks, recordings and settings of their own.
+
+An account is on your device only. There is no website behind it, so it does not go to your other devices. The password keeps
+others out of your songs in this app, but it does not lock the files on the disk. It is kept only as a hash (PBKDF2), so nobody
+can tell you what it was: write a hint for yourself. A key for Claude, and the singer Chiaki, are shared by everyone on the device.
+
 ## Who sings
 
 - **Five built-in singers**: a woman, a high woman's voice, a man, a deep man's voice, and a soft voice, with more voices in
@@ -89,7 +104,7 @@ You may use the songs you make in any way you like. For words from an AI, the ru
 - In the lyrics: Up and Down go from line to line. Enter changes a line. N: two other lines. A: add a line. Delete:
   take it away. Control with Up or Down: move it. Control Z: undo. R: read all of it. M: go on to the music.
 - Space or P: play and stop. Comma and Period: 10 seconds back and on. W: where the song is now.
-- Escape: back. F1: help. F2: what speaks. F4: softer music when something speaks.
+- Control S: save my progress. K: my tracks. Escape: back. F1: help. F2: what speaks. F4: softer music when something speaks.
 
 On a phone, use the buttons.
 
@@ -115,7 +130,7 @@ Every release has:
 ## Tests
 
 `node tests/test_core.js` checks the words and rhymes, every pair of lines, tunes in every style, the sound and MIDI
-files, the AI helper with many kinds of answers, and the pages with thousands of random keys. Recording is tested with a
+files, the AI helper with many kinds of answers, accounts and tracks, and the pages with thousands of random keys. Recording is tested with a
 sound file in place of a microphone. The windows are tested with
 a pretend AI on the same computer, so the tests cost nothing. The other files in `tests` run the windows on a hidden screen,
 listen to what a screen reader gets, and try the Linux download on each Linux family.

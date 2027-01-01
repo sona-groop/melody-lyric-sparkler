@@ -8,6 +8,11 @@
 set -euo pipefail
 echo 900 > /proc/self/oom_score_adj 2>/dev/null || true   # if memory runs out, this test stops first, not the screen reader
 cd "$(dirname "$0")/.."
+# Four parts at the same time, each with its own hidden screen and private folders. AT_PART=a, b, c or d runs only one.
+if [ -z "${AT_PART:-}" ]; then
+  O=$(mktemp -d /tmp/ss-ap.XXXXXX); pids=(); for p in a b c d; do AT_PART=$p bash "$PWD/tests/accessibility-test.sh" > "$O/$p" 2>&1 & pids+=($!); done
+  bad=0; for i in 0 1 2 3; do wait "${pids[$i]}" || bad=1; done; cat "$O"/a "$O"/b "$O"/c "$O"/d; rm -rf "$O"; exit $bad
+fi
 T=$(mktemp -d /tmp/ss-at.XXXXXX); trap 'kill ${XPID:-} 2>/dev/null || true; rm -rf "$T"' EXIT
 mkdir -p "$T/home" "$T/run" "$T/data" "$T/share"; chmod 700 "$T/run"
 L=${AT_SPI_LAUNCHER:-}; IFS=: read -ra DIRS <<< "${XDG_DATA_DIRS:-}:${GI_TYPELIB_PATH:-}:/usr/share:/usr/lib"
@@ -18,5 +23,5 @@ for _ in $(seq 50); do [ -s "$T/displayno" ] && break; sleep 0.1; done
 D=":$(cat "$T/displayno")"; { [ "$D" != ":" ] && [ "$D" != ":0" ]; } || { echo "Refusing to use the real display"; exit 1; }
 env -i PATH="$PATH" GI_TYPELIB_PATH="${GI_TYPELIB_PATH:-}" PYTHONPATH="${PYTHONPATH:-}" XDG_DATA_DIRS="${XDG_DATA_DIRS:-}" GST_PLUGIN_SYSTEM_PATH_1_0="${GST_PLUGIN_SYSTEM_PATH_1_0:-}" \
   HOME="$T/home" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/home/.cache" \
-  DISPLAY="$D" BP_SILENT=1 BP_SAY=1 TEST_DIR="$T" AT_SPI_LAUNCHER="$L" ATSPI_DBUS_IMPLEMENTATION=dbus-daemon LANG=C.UTF-8 \
+  DISPLAY="$D" BP_SILENT=1 BP_SAY=1 TEST_DIR="$T" AT_PART="$AT_PART" AT_SPI_LAUNCHER="$L" ATSPI_DBUS_IMPLEMENTATION=dbus-daemon LANG=C.UTF-8 \
   dbus-run-session -- timeout 170 python3 tests/accessibility_test.py

@@ -75,34 +75,57 @@ def tabs(name):   # Tab reaches every place, and every place has a name
     for q in seen:
         if q[0] == "combo box": must(", " in q[1] and not q[1].endswith(", "), name + ": a list does not say what is chosen: " + str(q))
     print("  %-34s %d places, %d heard with Tab" % (name, len(can), len(seen)))
-h = press("1", 0.8); must("Make lyrics" in names() and h and h[0] == "combo box" and "Love" in h[1], "the first choice: %s %s" % (names(), h)); tabs("Make lyrics")
-press("Escape", 0.6); press("1", 0.8); press("Tab"); h = press("Tab"); must(h and h[0] == "text" and "thing or place" in h[1], "a box: %s" % (h,)); h = press("Return", 1.2); must("Lyrics" in names() and h and h[1].startswith("Verse 1. "), "Enter writes the lyrics: %s %s" % (names(), h))
-a = press("Down"); must(a and a[1] and not a[1].startswith("Verse"), "Down reads the next line: %s" % (a,)); b = press("Up"); must(b and b[1].startswith("Verse 1. "), "Up reads the first: %s" % (b,)); c = press("n", 0.6); must(c and c[1] != b[1], "N gives another line, and it is heard: %s" % (c,)); tabs("Lyrics")
-press("Escape", 0.6); press("l", 0.8); h = press("Return", 0.8); must("Change this line" in names() and h and h[0] == "text" and h[1] == "The line", "the box of the line: %s %s" % (names(), h)); tabs("Change a line"); press("Escape", 0.6)
+# Four parts, which can run at the same time: AT_PART=a, b, c or d. Without it, everything runs in one go.
+PART = os.environ.get('AT_PART') or 'abcd'
+if 'a' in PART:
+    h = press("1", 0.8); must("Make lyrics" in names() and h and h[0] == "combo box" and "Love" in h[1], "the first choice: %s %s" % (names(), h)); tabs("Make lyrics")
+    press("Escape", 0.6); press("1", 0.8); press("Tab"); h = press("Tab"); must(h and h[0] == "text" and "thing or place" in h[1], "a box: %s" % (h,)); h = press("Return", 1.2); must("Lyrics" in names() and h and h[1].startswith("Verse 1. "), "Enter writes the lyrics: %s %s" % (names(), h))
+    a = press("Down"); must(a and a[1] and not a[1].startswith("Verse"), "Down reads the next line: %s" % (a,)); b = press("Up"); must(b and b[1].startswith("Verse 1. "), "Up reads the first: %s" % (b,)); c = press("n", 0.6); must(c and c[1] != b[1], "N gives another line, and it is heard: %s" % (c,)); tabs("Lyrics")
+    press("Escape", 0.6); press("l", 0.8); h = press("Return", 0.8); must("Change this line" in names() and h and h[0] == "text" and h[1] == "The line", "the box of the line: %s %s" % (names(), h)); tabs("Change a line"); press("Escape", 0.6)
+    press("Escape", 0.6); press("3", 0.8); h = [t for t in walk(frame(), []) if t[4]]; must("AI helper" in names() and h and h[0][1].startswith("What is the song about"), "the AI page: %s %s" % (names(), h)); tabs("AI helper"); press("Escape", 0.6)
+    press("l", 0.8); press("h", 0.8); must("Ask an AI" in names(), names()); tabs("AI, change"); press("Escape", 0.6)
+    press("Escape", 0.6)
 press("Escape", 0.6); press("2", 0.8); press("Tab"); must("own lyrics" in names(), names()); h = [t for t in walk(frame(), []) if t[4]]; must(h and h[0][1] == "The words", "the big box has a name: %s" % h); x("type", "One two three four"); settle(0.4); h = press("Tab"); must(h and h[1] == "Use these words", "Tab leaves the big box: %s" % (h,)); h = press("Return", 1.0); must(h and "One two three four" in h[1], "my own line: %s" % (h,))
-h = press("m", 0.8); must("Music" in names() and h and h[0] == "combo box" and "Pop" in h[1], "music: %s" % (h,)); tabs("Music"); press("Escape", 0.6); press("m", 0.8)
-heard.clear(); x("key", "p"); 
-for _ in range(100):
-    settle(0.2)
-    if "Making" not in names() and "Music" not in names(): break
-must(names().startswith("One two three four"), "the song page: " + names()); must(heard and "Stop" in heard[-1][1], "the focus is on Stop: %s" % heard); heard.clear(); settle(1.5); must(not heard, "nothing jumps while it plays: %s" % heard); press("p", 0.6); tabs("Song")
-for k, t in (("s", "Save"),): press(k, 0.8); must(t in names(), names()); tabs("Save"); press("Escape", 0.6)
-press("Escape", 0.6); press("3", 0.8); h = [t for t in walk(frame(), []) if t[4]]; must("AI helper" in names() and h and h[0][1].startswith("What is the song about"), "the AI page: %s %s" % (names(), h)); tabs("AI helper"); press("Escape", 0.6)
-press("l", 0.8); press("h", 0.8); must("Ask an AI" in names(), names()); tabs("AI, change"); press("Escape", 0.6)
+if 'b' in PART:
+    h = press("m", 0.8); must("Music" in names() and h and h[0] == "combo box" and "Pop" in h[1], "music: %s" % (h,)); tabs("Music"); press("Escape", 0.6); press("m", 0.8)
+    heard.clear(); x("key", "p"); 
+    for _ in range(100):
+        settle(0.2)
+        if "Making" not in names() and "Music" not in names(): break
+    must(names().startswith("One two three four"), "the song page: " + names()); must(heard and "Stop" in heard[-1][1], "the focus is on Stop: %s" % heard); heard.clear(); settle(1.5); must(not heard, "nothing jumps while it plays: %s" % heard); press("p", 0.6); tabs("Song")
+    for k, t in (("s", "Save"),): press(k, 0.8); must(t in names(), names()); tabs("Save"); press("Escape", 0.6)
+else:
+    press("m", 0.8)
+    heard.clear(); x("key", "p"); 
+    for _ in range(100):
+        settle(0.2)
+        if "Making" not in names() and "Music" not in names(): break
+    press("p", 0.6)
 press("Escape", 0.6); press("m", 0.8)
-h = press("Tab"); must(h and "any genre" in h[1], "the genre box: %s" % (h,)); x("type", "slow zydeco"); heard.clear(); press("Return", 1.0); must("zydeco" in " ".join(t[1] for t in walk(frame(), []) if t[0] == "combo box"), "a typed genre is chosen"); tabs("Music, a typed genre"); press("Escape", 0.6); press("m", 0.8)
-for _ in range(3): press("Tab")
-press("End", 0.6)   # who sings: the last one, then up to the voices that are you, and to Chiaki
-for ups, sure, k, page in ((2, "Me: I read it", "r", "Read the lyrics"), (1, "Me: I sing it", "r", "Sing One"), (1, "Chiaki", "p", "Chiaki")):
-    for _ in range(ups): x("key", "Up"); settle(0.5)
-    h = [t for t in walk(frame(), []) if t[0] == "combo box" and t[1].startswith("Who sings")]; must(h and sure in h[0][1], "who sings: %s" % h); press("Tab"); x("key", "Tab"); settle(0.3); tabs("Music, " + sure); press("Escape", 0.6); press("m", 0.8)
-    for _ in range(12):   # to a button first: letters in a list choose something in the list
-        h = press("Tab", 0.09)
-        if h and h[0] in ("push button", "button"): break
-    press(k, 1.0); must(page in names(), "%s: %s" % (sure, names())); tabs(names())
-    if page.startswith("Read"): h = press("Tab"); must(all(t[1].strip() for t in walk(frame(), []) if t[0] in ("push button", "button")), "lines have names")
-    press("Escape", 0.6); must("Music" in names(), "back at the music: " + names()); press("Escape", 0.6); press("m", 0.8)
+if 'b' in PART:
+    h = press("Tab"); must(h and "any genre" in h[1], "the genre box: %s" % (h,)); x("type", "slow zydeco"); heard.clear(); press("Return", 1.0); must("zydeco" in " ".join(t[1] for t in walk(frame(), []) if t[0] == "combo box"), "a typed genre is chosen"); tabs("Music, a typed genre"); press("Escape", 0.6); press("m", 0.8)
+if 'c' in PART:
     for _ in range(3): press("Tab")
-press("Escape", 0.6); press("o", 0.8); must("My songs" in names(), names()); tabs("My songs"); press("Escape", 0.6); press("F1", 0.8); must("Help" in names(), names()); tabs("Help"); press("Escape", 0.6)
+    press("End", 0.6)   # who sings: the last one, then up to the voices that are you, and to Chiaki
+    for ups, sure, k, page in ((2, "Me: I read it", "r", "Read the lyrics"), (1, "Me: I sing it", "r", "Sing One"), (1, "Chiaki", "p", "Chiaki")):
+        for _ in range(ups): x("key", "Up"); settle(0.5)
+        h = [t for t in walk(frame(), []) if t[0] == "combo box" and t[1].startswith("Who sings")]; must(h and sure in h[0][1], "who sings: %s" % h); press("Tab"); x("key", "Tab"); settle(0.3); tabs("Music, " + sure); press("Escape", 0.6); press("m", 0.8)
+        for _ in range(12):   # to a button first: letters in a list choose something in the list
+            h = press("Tab", 0.09)
+            if h and h[0] in ("push button", "button"): break
+        press(k, 1.0); must(page in names(), "%s: %s" % (sure, names())); tabs(names())
+        if page.startswith("Read"): h = press("Tab"); must(all(t[1].strip() for t in walk(frame(), []) if t[0] in ("push button", "button")), "lines have names")
+        press("Escape", 0.6); must("Music" in names(), "back at the music: " + names()); press("Escape", 0.6); press("m", 0.8)
+        for _ in range(3): press("Tab")
+if 'd' in PART:
+    press("Escape", 0.6); press("o", 0.8); must("My songs" in names(), names()); tabs("My songs"); press("Escape", 0.6); press("F1", 0.8); must("Help" in names(), names()); tabs("Help"); press("Escape", 0.6)
+    press("k", 0.8); must("My tracks" in names(), names()); tabs("My tracks"); press("Escape", 0.6)
+    h = press("u", 0.8); must("Make an account" in names() and h and h[0] == "text" and h[1] == "Your name", "the name box: %s" % (h,)); tabs("Make an account"); press("Escape", 0.6); press("u", 0.8)
+    x("type", "Josh"); h = press("Tab"); must(h and h[0] == "password text" and "Password" in h[1], "the password box: %s" % (h,)); x("type", "drum1"); press("Tab"); x("type", "drum1"); h = press("Tab"); must(h and "hint" in h[1], "the hint box: %s" % (h,)); press("Return", 1.2); must("Melody Sparkler" in names(), "signed in: " + names())
+    h = press("u", 0.8); must("My account" in names(), names()); tabs("My account"); press("Escape", 0.6); press("u", 0.8); h = press("Return", 1.2); must("Sign in" in names() and h and h[0] == "combo box" and "Josh" in h[1], "sign in: %s %s" % (names(), h)); tabs("Sign in"); press("Escape", 0.4)
+    for _ in range(20):
+        h = press("Tab", 0.09)
+        if h and h[0] == "password text": break
+    x("type", "drum1"); press("Return", 1.5); must("Sign in" not in names(), "in again: " + names())
 app.terminate(); log = open(T + "/log").read(); must("JS ERROR" not in log and "CRITICAL" not in log, "errors: " + log[-600:]); launcher.terminate()
 print("%d checks, %d not ok" % (n, len(bad))); sys.exit(1 if bad else 0)
