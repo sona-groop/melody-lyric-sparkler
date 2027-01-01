@@ -5,7 +5,7 @@
 
 stdenv.mkDerivation {
   pname = "melody-sparkler";
-  version = "1.9.0";
+  version = "2.2.0";
   src = lib.cleanSource ./.;
   nativeBuildInputs = [ wrapGAppsHook3 gobject-introspection ];
   buildInputs = [ gjs gtk3 at-spi2-core gsettings-desktop-schemas
@@ -15,7 +15,7 @@ stdenv.mkDerivation {
     runHook preInstall
     d=$out/share/melody-sparkler
     mkdir -p $d/www $d/linux $out/bin
-    cp www/dict.js www/words.js www/lyrics.js www/theory.js www/synth.js www/voice.js www/neural.js www/yourvoice.js www/genre.js www/tune.js www/ai.js www/song.js $d/www/
+    cp www/dict.js www/words.js www/lyrics.js www/theory.js www/synth.js www/voice.js www/neural.js www/yourvoice.js www/genre.js www/tune.js www/ai.js www/track.js www/song.js $d/www/
     cp linux/main.js linux/speak_helper.py linux/app_voices.py linux/ai_helper.py linux/singer_helper.py $d/linux/
     cat > $out/bin/melody-sparkler <<SH
     #!${stdenv.shell}

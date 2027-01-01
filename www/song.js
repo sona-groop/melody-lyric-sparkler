@@ -4,9 +4,9 @@
 // Copyright (C) 2026 Carol and Josh (jhdrummer3).
 var SS = (function () {
 "use strict";
-var VERSION = "1.9.0", NAME = "Melody Sparkler", PAGE = 50;
+var VERSION = "2.2.0", NAME = "Melody Sparkler", PAGE = 50;
 var clone = function (x) { return JSON.parse(JSON.stringify(x)); }, clamp = function (n, a, b) { return Math.max(a, Math.min(b, n)); }, plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); }, cap = function (s) { return s ? s[0].toUpperCase() + s.slice(1) : s; };
-var DEFAULTS = { talk: "auto", rate: 1, duck: true, volume: 80, large: false, contrast: false, ui: true, sayLines: true, guide: "voice", ai: "off", aiModel: SSA.MODELS[0][0], aiLocal: "" };
+var DEFAULTS = { talk: "auto", rate: 1, duck: true, volume: 80, large: false, contrast: false, ui: true, sayLines: true, guide: "voice", keep: true, ai: "off", aiModel: SSA.MODELS[0][0], aiLocal: "" };
 var SINGERS = SSV.SINGERS.map(function (s) { return [s.id, s.name]; }).concat(SST.MORE.map(function (s) { return [s.id, s.name]; }), SST.NOBODY), SIZES = [["short", "Short: two verses, two choruses"], ["normal", "Normal: with a bridge"], ["long", "Long"]];
 var STYLES = [["any", "Let the AI choose"]].concat(SSG.LIST.map(function (x) { return [x.id, x.name]; })), longText = function (t) { return String(t || "").replace(/\s+/g, " ").trim().slice(0, 1500); };
 var one = function (list, v, d) { return list.some(function (x) { return (x.id || x[0]) === v; }) ? v : d; }, obj = function (x) { return x && typeof x === "object" && !Array.isArray(x) ? x : {}; };
@@ -22,24 +22,52 @@ function tidy(x, i) {
   x = obj(x); var total = 0, parts = (Array.isArray(x.parts) ? x.parts : []).map(function (p) { p = obj(p); return { t: SSL.PARTS[p.t] ? p.t : "verse", lines: (Array.isArray(p.lines) ? p.lines : []).map(function (l) { return String(l === null || l === undefined ? "" : l).replace(/\s+/g, " ").trim().slice(0, 160); }).filter(function (l) { return SSW.split(l).length && ++total <= SSL.MAXLINES; }) }; }).filter(function (p) { return p.lines.length; });
   return { title: String(x.title || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Song " + (i + 1), theme: one(SSL.THEMES, x.theme, "love"), parts: parts, M: music(x.M), voice: voice(x.voice) };
 }
-function newApp(stored, plat) {
+// ---- People. Everyone who signs in has a place of their own for songs, tracks, recordings and settings. The first account
+// takes over the place where the songs were before there were accounts, so nothing has to move. who: signed in when the app starts.
+var PLACE = /^(p[0-9a-z]{4,24})?$/, ROUNDS = 60000, DEVICE = ["talk", "rate", "duck", "volume", "large", "contrast", "ui"], small = function (t, n) { return String(t === null || t === undefined ? "" : t).replace(/\s+/g, " ").trim().slice(0, n); };
+function people(x) {
+  x = obj(x); var ids = {}, places = {}, l = (Array.isArray(x.list) ? x.list : []).map(function (p) { p = obj(p); return { id: String(p.id || ""), name: small(p.name, 40), slot: String(p.slot || ""), salt: String(p.salt || ""), hash: String(p.hash || ""), n: p.n >= 1 && p.n <= 1e6 ? Math.round(p.n) : ROUNDS, hint: small(p.hint, 100) }; }).filter(function (p) { if (!p.id || !PLACE.test(p.id) || !PLACE.test(p.slot) || !p.name || ids[p.id] || places["/" + p.slot]) return false; return ids[p.id] = places["/" + p.slot] = true; });
+  return { app: "song-spark", v: 1, who: ids[x.who] ? x.who : "", free: PLACE.test(String(x.free || "")) ? String(x.free || "") : "", list: l, S: obj(x.S) };
+}
+// The place that must be opened when the app starts, or null: then somebody must sign in first.
+function slotOf(x) { x = people(x); if (!x.list.length) return x.free; var p = x.list.filter(function (q) { return q.id === x.who; })[0]; return p ? p.slot : null; }
+function person(G) { return G.people.list.filter(function (p) { return p.id === G.person; })[0] || null; }
+function right(p, text) { return !p.hash || !!text && STR.hash(text, p.salt, p.n) === p.hash; }
+function lock(p, text) { p.salt = newId() + newId(); p.n = ROUNDS; p.hash = text ? STR.hash(text, p.salt, ROUNDS) : ""; }
+// ---- Finished songs. The sound has a file of its own; here is what it is, and the song as it was.
+var TID = /^t[0-9a-z]{4,24}$/, SOUND = 1;   // SOUND goes up when a new version of the app makes other music of the same song
+function track(x) { x = obj(x); var g = tidy(x.song, 0); return TID.test(x.id) && x.secs > 0 && x.secs < 3600 && g.parts.length ? { id: x.id, title: small(x.title, 80) || g.title, about: small(x.about, 120), secs: +x.secs, size: x.size > 0 ? Math.round(x.size) : 0, key: String(x.key || "").slice(0, 40), song: Object.assign(g, { voice: voice(null) }) } : null; }
+function trackKey(s) { return SOUND + "-" + sum(JSON.stringify([s.parts, s.M, s.voice])); }
+function trackOf(G, s) { var k = trackKey(s); return G.tracks.filter(function (t) { return t.key === k; })[0] || null; }
+var PLACES = { lyrics: ["lyrics", "the lyrics of "], line: ["lyrics", "the lyrics of "], music: ["music", "the music of "], song: ["music", "the music of "], save: ["music", "the music of "], sing: ["sing", "singing "], read: ["read", "reading "], tracks: ["tracks", "My tracks"] };
+function newApp(stored, plat, who, id) {
+  who = people(who); var gate = who.list.length > 0 && !id && !who.who; if (gate) stored = { S: who.S };
   var st = obj(stored), S = Object.assign({}, DEFAULTS), saved = obj(st.S), w = obj(st.want); for (var k in DEFAULTS) if (typeof saved[k] === typeof DEFAULTS[k]) S[k] = saved[k];
   S.aiModel = one(SSA.MODELS, S.aiModel, DEFAULTS.aiModel); if (!plat || !(S.ai === "claude" || S.ai === "local" && plat.local)) S.ai = "off";
   var songs = (Array.isArray(st.songs) ? st.songs : []).map(tidy).filter(function (s) { return s.parts.length; });
   // A voice that this device does not have.
   songs.forEach(function (x) { if (!canSing(plat, x.M.singer)) x.M.singer = SST.who(x.M.singer).back; });
-  var G = { plat: plat || {}, S: S, first: !stored, songs: songs, cur: songs.length ? clamp(Math.round(st.cur) || 0, 0, songs.length - 1) : -1, want: { theme: one(SSL.THEMES, w.theme, "love"), size: one(SIZES, w.size, "normal"), name: SSL.clean(w.name, 30), thing: SSL.clean(w.thing, 40), hook: SSL.clean(w.hook, 60), idea: longText(w.idea), style: one(STYLES, w.style, "any"), genre: genreName(w.genre) }, page: "home", pv: 1, at: 0, part: 0, idea: 0, mine: 0, undo: [], redo: [], ev: [], playing: false, pos: 0, ready: null, plan: null, making: null, asking: null, rec: null, readAt: 0, find: "", asked: 0, wish: "", extra: null, models: S.aiLocal ? [S.aiLocal] : [], dirty: true };
-  save(G); return G;
+  var G = { plat: plat || {}, S: S, first: !stored, songs: songs, cur: songs.length ? clamp(Math.round(st.cur) || 0, 0, songs.length - 1) : -1, want: { theme: one(SSL.THEMES, w.theme, "love"), size: one(SIZES, w.size, "normal"), name: SSL.clean(w.name, 30), thing: SSL.clean(w.thing, 40), hook: SSL.clean(w.hook, 60), idea: longText(w.idea), style: one(STYLES, w.style, "any"), genre: genreName(w.genre) }, page: "home", pv: 1, at: 0, part: 0, idea: 0, mine: 0, undo: [], redo: [], ev: [], playing: false, pos: 0, ready: null, plan: null, making: null, asking: null, rec: null, readAt: 0, find: "", asked: 0, wish: "", extra: null, models: S.aiLocal ? [S.aiLocal] : [], dirty: true,
+    people: who, person: who.list.length ? id || who.who : "", gate: gate, pick: who.list.length ? who.list[0].id : "", stay: true, wrong: 0, entering: null, tracks: (Array.isArray(st.tracks) ? st.tracks : []).map(track).filter(Boolean), track: 0, trk: null, opening: null, keeping: {}, place: null, resume: null };
+  var pl = obj(st.place); if (Object.prototype.hasOwnProperty.call(PLACES, pl.page) && (pl.page === "tracks" ? G.tracks.length : songs.length)) G.resume = G.place = { page: PLACES[pl.page][0], at: Math.max(0, Math.round(pl.at) || 0) };
+  if (gate) { G.page = "signin"; G.dirty = false; } else save(G); return G;
 }
 function canSing(plat, id) { var w = SST.who(id), p = plat || {}; return !w || !w.kind || (w.kind === "neural" ? !!p.neural : !!p.mic); }
-function save(G) { G.store = { app: "song-spark", v: 1, S: G.S, songs: G.songs, cur: G.cur, want: G.want }; G.dirty = true; }
+function save(G) {
+  if (G.gate) { G.people.S = device(G); out(G, { people: G.people }); return; }   // nobody is signed in: only what speaks and how it looks is kept
+  G.store = { app: "song-spark", v: 1, S: G.S, songs: G.songs, cur: G.cur, want: G.want, tracks: G.tracks, place: G.place }; G.dirty = true;
+}
+function device(G) { var o = {}; DEVICE.forEach(function (k) { o[k] = G.S[k]; }); return o; }
 // ---- Small helpers. Every one adds to G.ev, the list of what the window must do.
 function out(G, e) { G.ev.push(e); }
 function tell(G, text, urgent) { out(G, { say: text, urgent: !!urgent }); }
 function blip(G, name) { if (G.S.ui) out(G, { ui: name }); }
 function focus(G, zone) { G.focus = zone; }
 function song(G) { return G.songs[G.cur] || null; }
-function go(G, page) { G.page = page; G.pv++; }
+function go(G, page) {
+  if (G.gate && !/^(signin|newuser|help|settings)$/.test(page)) page = "signin"; G.page = page; G.pv++;
+  if (PLACES[page] && !G.gate) { G.resume = null; var to = PLACES[page][0]; if (!G.place || G.place.page !== to) { G.place = { page: to, at: G.at }; save(G); } }
+}
 function rows(s) { var r = []; s.parts.forEach(function (p, pi) { p.lines.forEach(function (_l, li) { r.push([pi, li]); }); }); return r; }
 function spot(G) { var s = song(G), r = rows(s); G.at = clamp(G.at, 0, r.length - 1); return r[G.at]; }
 function lineText(G) { var s = song(G), p = spot(G); return s.parts[p[0]].lines[p[1]]; }
@@ -47,7 +75,8 @@ function stamp(s) { return JSON.stringify([s.title, s.parts, s.M, s.voice]); }
 // How the song is made: for a voice that reads, the tune lies a little above where you talk.
 function how(s) { if (s.M.singer !== "meread") return s.M; var l = lines(s).map(function (t) { return (s.voice.read[t] || [])[1]; }).filter(Boolean).sort(function (a, b) { return a - b; }); return Object.assign({}, s.M, { mid: l.length ? clamp(Math.round(l[l.length >> 1]) + 5, 44, 66) : 56 }); }
 // Your singing fits as long as the words and the tune are the same.
-function fit(s) { var t = JSON.stringify([s.parts, s.M.style, s.M.key, s.M.tempo, s.M.seed, s.M.mid].concat(s.M.genre || [])), a = 5381, b = 52711; for (var i = 0; i < t.length; i++) { a = (a * 33 ^ t.charCodeAt(i)) >>> 0; b = (b * 31 + t.charCodeAt(i)) >>> 0; } return a.toString(36) + b.toString(36); }
+function fit(s) { return sum(JSON.stringify([s.parts, s.M.style, s.M.key, s.M.tempo, s.M.seed, s.M.mid].concat(s.M.genre || []))); }
+function sum(t) { var a = 5381, b = 52711; for (var i = 0; i < t.length; i++) { a = (a * 33 ^ t.charCodeAt(i)) >>> 0; b = (b * 31 + t.charCodeAt(i)) >>> 0; } return a.toString(36) + b.toString(36); }
 // The different lines of the song, to read. A very long line is two.
 var kept = { k: "", l: [] };
 function lines(s) { var k = JSON.stringify(s.parts); if (kept.k !== k) { var l = []; SST.compose(s, { style: "pop", singer: "woman", seed: 1, key: 0 }).voc.forEach(function (v) { if (l.indexOf(v.text) < 0) l.push(v.text); }); kept = { k: k, l: l }; } return kept.l; }
@@ -76,28 +105,118 @@ function mineAt(G) {
 function stop(G) { if (G.playing) { var p = G.plat.position ? G.plat.position() : 0; G.pos = p || 0; } G.playing = false; out(G, { stop: true }); }
 function play(G, from) { G.pos = Math.max(0, from || 0); G.playing = true; out(G, { play: { from: G.pos } }); }
 // Does something with the finished sound; makes the sound first when the song is new or was changed.
-function need(G, then) {
+function need(G, then, again) {
   var s = song(G); if (!s) return; if (isReady(G)) { then_(G, then); return; }
+  // It was finished before, maybe days ago: then its sound is in My tracks.
+  var had = trackOf(G, s); if (had && !again) { openTrack(G, had, then, stamp(s)); return; }
   var k = (SST.who(s.M.singer) || {}).kind;
   if (k === "neural" && G.plat.chiaki !== "ready") { go(G, "chiaki"); blip(G, "edge"); tell(G, G.plat.chiaki === "getting" ? "Chiaki is still on her way: " + (G.pct || 0) + " percent." : "Chiaki is not on this computer yet. Download her here, or choose another singer."); return; }
   if (k === "sing" && (!s.voice.take || s.voice.take.fit !== fit(s))) { go(G, "sing"); blip(G, "edge"); tell(G, s.voice.take ? "The words or the tune changed after you sang. Sing it again, or go back and press Undo." : "First sing it. This page records you."); return; }
   if (k === "read" && !haveRead(s)) { go(G, "read"); blip(G, "edge"); tell(G, "First read the lyrics aloud. This page records you."); return; }
-  G.playing = false; out(G, { stop: true }); G.plan = plan(s); G.making = { stamp: stamp(s), then: then, pct: 0, from: G.page }; G.ready = null; go(G, "making"); tell(G, "Making your song.", true); out(G, { make: G.plan });
+  G.playing = false; out(G, { stop: true }); G.plan = plan(s); G.making = { stamp: stamp(s), then: then, pct: 0, from: G.page }; G.ready = null; G.trk = null; go(G, "making"); tell(G, "Making your song.", true); out(G, { make: G.plan });
 }
 function then_(G, w) { if (w[0] === "play") { play(G, w[1]); G.pv++; } else saveNow(G, w[1]); }
 function fileName(s) { return s.title.normalize("NFD").replace(/[^A-Za-z0-9 \-]/g, "").replace(/\s+/g, " ").trim().slice(0, 50) || "Song"; }
 function saveNow(G, kind) { var s = song(G), n = fileName(s); if (G.playing) stop(G); tell(G, "Saving."); out(G, { save: kind, name: n + "." + kind, plan: kind === "mid" ? SST.compose(s, how(s)) : null, text: kind === "txt" ? SSL.text(s) : null }); G.pv++; }
-function toggle(G) { if (G.playing) { stop(G); G.pv++; return; } if (!song(G)) { tell(G, "There is no song yet. Make some lyrics first."); return; } var P = isReady(G) ? G.plan : null; need(G, ["play", P && G.pos < P.secs - 3 ? G.pos : 0]); }
-function skip(G, by) { if (!isReady(G)) { blip(G, "edge"); return; } var p = clamp((G.playing && G.plat.position ? G.plat.position() : G.pos) + by, 0, G.plan.secs - 2); if (G.playing) play(G, p); else { G.pos = p; tell(G, where(G)); } }
-function where(G) { if (!isReady(G)) return "The song is not made yet."; var p = G.playing && G.plat.position ? G.plat.position() : G.pos, l = SST.lineAt(G.plan, p), i = SST.partAt(G.plan, p); return G.plan.parts[i].name + (l && l.part === G.plan.parts[i].part ? ". " + l.text : "") + ". " + time(p) + " of " + time(G.plan.secs) + "."; }
+function toggle(G) { if (G.playing) { stop(G); G.pv++; return; } if (G.page === "tracks") { playTrack(G); return; } if (!song(G)) { tell(G, "There is no song yet. Make some lyrics first."); return; } var P = isReady(G) ? G.plan : null; need(G, ["play", P && G.pos < P.secs - 3 ? G.pos : 0]); }
+function skip(G, by) { var T = loaded(G), secs = T ? T.secs : isReady(G) ? G.plan.secs : 0; if (!secs) { blip(G, "edge"); return; } var p = clamp((G.playing && G.plat.position ? G.plat.position() : G.pos) + by, 0, Math.max(0, secs - 2)); if (G.playing) play(G, p); else { G.pos = p; tell(G, where(G)); } }
+function where(G) { var T = loaded(G); if (T) return T.title + ". " + time(G.playing && G.plat.position ? G.plat.position() : G.pos) + " of " + time(T.secs) + "."; if (!isReady(G)) return "The song is not made yet."; var p = G.playing && G.plat.position ? G.plat.position() : G.pos, l = SST.lineAt(G.plan, p), i = SST.partAt(G.plan, p); return G.plan.parts[i].name + (l && l.part === G.plan.parts[i].part ? ". " + l.text : "") + ". " + time(p) + " of " + time(G.plan.secs) + "."; }
 function time(s) { s = Math.round(s); var m = Math.floor(s / 60); return (m ? plural(m, "minute") + " " : "") + plural(s % 60, "second"); }
+// ---- My tracks. The window packs the sound and keeps it; when that is done, the track is in the list.
+function loaded(G) { return G.trk ? G.tracks.filter(function (t) { return t.id === G.trk; })[0] || null : null; }
+function keepTrack(G) {
+  var s = song(G); if (!G.S.keep || !s || trackOf(G, s)) return; var k = trackKey(s), id, taken = {}; for (id in G.keeping) { if (G.keeping[id].key === k) return; taken[G.keeping[id].title] = 1; } G.tracks.forEach(function (t) { taken[t.title] = 1; });
+  var title = s.title, n = 2, who = SINGERS.filter(function (x) { return x[0] === s.M.singer; })[0]; while (taken[title]) title = s.title + ", version " + n++; id = "t" + newId().slice(1);
+  G.keeping[id] = track({ id: id, title: title, about: SST.styleOf(G.plan).name + ", " + who[1].replace(/^Me: /, "").replace(/, .*$/, "").replace(/^An? /, function (x) { return x.toLowerCase(); }), secs: G.plan.secs, key: k, song: clone(s) }); out(G, { keep: id });
+}
+function gotTrack(G, r) { r = obj(r); var t = G.keeping[r.id]; if (!t) return; delete G.keeping[r.id]; if (r.ok) { t.size = Math.round(r.size) || 0; G.tracks.push(t); save(G); } else tell(G, "There is not enough room to keep this song in My tracks. You can still hear it and save it as a file now."); if (/^(home|song|tracks|mine)$/.test(G.page)) G.pv++; }
+function openTrack(G, t, then, forSong) { if (G.playing) stop(G); G.opening = { id: t.id, then: then, song: forSong || null }; out(G, { status: "Opening " + t.title + "." }); out(G, { open: t.id }); }
+function opened(G, r) {
+  var O = G.opening, s = song(G); r = obj(r); if (!O || O.id !== r.id) return; G.opening = null;
+  if (O.song) { if (!s || stamp(s) !== O.song) return; var t = trackOf(G, s), P = r.ok && t ? plan(s) : null; if (!P || Math.abs(P.secs - t.secs) > 0.05) { if (t && !r.ok) { G.tracks = G.tracks.filter(function (x) { return x !== t; }); save(G); } else if (t) t.key = ""; need(G, O.then, true); return; } G.trk = null; G.plan = P; G.ready = O.song; finished(G, O.then); return; }
+  if (!r.ok) { blip(G, "edge"); tell(G, "The sound of this track is not on this device any more, or it is damaged. L opens the song, and P makes it again.", true); return; } G.trk = O.id; G.ready = null; G.pos = 0; G.pv++; if (O.then[0] === "play") play(G, 0); else saveTrack(G);
+}
+function finished(G, then) { G.part = 0; go(G, then[0] === "play" ? "song" : "save"); then_(G, then); }
+function saveTrack(G) { var t = loaded(G); if (!t) return; if (G.playing) stop(G); tell(G, "Saving."); out(G, { save: "wav", name: fileName(t) + ".wav", plan: null, text: null }); G.pv++; }
+function playTrack(G) { var t = G.tracks[G.track]; if (!t) { blip(G, "edge"); tell(G, "There are no tracks yet."); return; } if (G.trk === t.id) { play(G, G.pos < t.secs - 3 ? G.pos : 0); G.pv++; } else openTrack(G, t, ["play", 0]); }
+function tracks(G, what) {
+  var t = G.tracks[G.track]; if (!t) return;
+  switch (what) {
+  case "enter": if (G.playing && G.trk === t.id) { stop(G); G.pv++; } else playTrack(G); return;
+  case "save": if (G.trk === t.id) saveTrack(G); else openTrack(G, t, ["save"]); return;
+  case "link": copyLink(G, Object.assign(clone(t.song), { title: t.title })); return;
+  case "flac": if (G.playing) stop(G); tell(G, "Saving."); out(G, { save: "flac", track: t.id, name: fileName(t) + ".flac", plan: null, text: null }); G.pv++; return;
+  case "all": if (G.plat.name === "android") return; if (G.playing) stop(G); tell(G, "Saving " + plural(G.tracks.length, "track") + "."); out(G, { saveall: G.tracks.map(function (x) { return { id: x.id, name: fileName(x) + ".flac" }; }) }); G.pv++; return;
+  case "song": { if (G.playing) stop(G); var i = G.songs.findIndex(function (s) { return trackKey(s) === t.key; }); if (i >= 0) opens(G, i); else { add(G, tidy(clone(t.song), G.songs.length)); go(G, "lyrics"); focus(G, "lines"); tell(G, "The song was changed or deleted since then, so here it is again, as a new song: " + song(G).title + "."); } return; }
+  case "delete": if (G.sure !== t.id) { G.sure = t.id; G.pv++; tell(G, "Press again to delete the track " + t.title + ". It cannot be brought back. The song itself stays."); return; } G.sure = null; if (G.trk === t.id) { stop(G); G.trk = null; G.pos = 0; } G.tracks.splice(G.track, 1); G.track = clamp(G.track, 0, Math.max(0, G.tracks.length - 1)); out(G, { untrack: t.id }); save(G); G.pv++; blip(G, "gone"); if (G.tracks.length) focus(G, "tracks"); tell(G, "Deleted the track " + t.title + "."); return;
+  }
+}
+function opens(G, i) { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); go(G, "lyrics"); focus(G, "lines"); tell(G, song(G).title + " is open."); }
+function space(t) { var n = t.reduce(function (a, x) { return a + x.size; }, 0) / 1e6; return n < 1 ? "less than 1 megabyte" : plural(Math.round(n), "megabyte"); }
+// ---- Links. The whole song is in the link, after the #, so nothing is uploaded, and the web server does not get to see it.
+// The page makes the same song again. Recordings do not fit in a link: a built-in singer takes their place.
+var SITE = "https://jhdrummer3.github.io/melody-sparkler/", B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+function packText(t) { t = unescape(encodeURIComponent(t)); var o = ""; for (var i = 0; i < t.length; i += 3) { var n = t.charCodeAt(i) << 16 | (t.charCodeAt(i + 1) || 0) << 8 | (t.charCodeAt(i + 2) || 0), k = Math.min(3, t.length - i) + 1; for (var j = 0; j < k; j++) o += B64[n >> 18 - 6 * j & 63]; } return o; }
+function openText(t) { var o = "", n = 0, k = 0; for (var i = 0; i < t.length; i++) { n = (n << 6 | B64.indexOf(t[i])) & 0xffff; k += 6; if (k >= 8) { k -= 8; o += String.fromCharCode(n >> k & 255); } } return decodeURIComponent(escape(o)); }
+function isMe(s) { return /^(sing|read)$/.test((SST.who(s.M.singer) || {}).kind); }
+function link(s) { var M = clone(s.M); if (isMe(s)) M.singer = SST.who(M.singer, M.mid).back; var t = JSON.stringify([1, s.title, s.theme, s.parts.map(function (p) { return [p.t].concat(p.lines); }), M]); return SITE + "#song=" + packText(t) + "." + sum(t); }
+// Gives back the song, or null when the link is not whole.
+function unlink(text) {
+  var m = /#song=([\w-]{20,60000})\.([0-9a-z]+)/.exec(String(text || "").replace(/\s+/g, "")); if (!m) return null;
+  try { var t = openText(m[1]), x = JSON.parse(t); if (sum(t) !== m[2] && m[2].indexOf(sum(t)) !== 0 || x[0] !== 1) return null; var s = tidy({ title: x[1], theme: x[2], parts: x[3].map(function (p) { return { t: p[0], lines: p.slice(1) }; }), M: x[4] }, 0); return s.parts.length && !isMe(s) ? s : null; } catch (e) { return null; }
+}
+function copyLink(G, s) { out(G, { clip: link(s) }); blip(G, "copy"); var k = (SST.who(s.M.singer) || {}).kind; tell(G, "The link to " + s.title + " is copied. Paste it in a message. Whoever opens it can hear the song." + (isMe(s) ? " Your own voice does not go along: a singer of the app sings it." : k === "neural" ? " Chiaki sings only where she is installed. On the web page, a built-in singer sings it." : "")); }
+function openLink(G, text) {
+  var s = unlink(text); if (!s) { blip(G, "edge"); tell(G, String(text || "").trim() ? "That is not a whole link to a song. Copy all of it, and try again." : "Paste a link in the box first."); return; } if (G.gate) { G.gift = s; tell(G, "Somebody sent you a song: " + s.title + ". Sign in, and it opens."); return; } gift(G, s);
+}
+// It becomes one of your songs, but only once.
+function gift(G, s) {
+  G.gift = null; if (G.playing) stop(G); if (!canSing(G.plat, s.M.singer)) s.M.singer = SST.who(s.M.singer).back; var k = trackKey(s), i = G.songs.findIndex(function (x) { return x.title === s.title && trackKey(x) === k; });
+  if (i < 0) add(G, s); else { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); } go(G, "gift"); blip(G, "done"); tell(G, "A song for you: " + song(G).title + ". P plays it.");
+}
+// ---- Signing in and out
+function become(G, stored, id) {
+  var N = newApp(stored, G.plat, G.people, id), old = G.S; if (!stored) { DEVICE.forEach(function (k) { N.S[k] = old[k]; }); N.first = false; } Object.keys(N).forEach(function (k) { if (!/^(ev|pv|asked|pct|told)$/.test(k)) G[k] = N[k]; }); G.focus = null; G.saved = null; G.gone = null; G.sure = null; G.draft = null; G.extra = null; G.pv++;
+}
+function enter(G, p) { G.people.who = G.stay ? p.id : ""; G.entering = { id: p.id }; out(G, { people: G.people }); out(G, { enter: p.slot }); }
+function tellResume(G) { return G.resume ? " C goes on where you were: " + resumeText(G) + "." : ""; }
+function resumeText(G) { var x = PLACES[G.resume.page]; return x[1] + (G.resume.page === "tracks" ? "" : song(G).title); }
+function newPass(G, vals) { var a = String(vals.upass || ""), b = String(vals.upass2 || ""); if (a === b) return true; G.wrong++; G.pv++; blip(G, "edge"); tell(G, "The two passwords are not the same. Type both again."); return false; }
+function user(G, what, value, vals) {
+  var p = person(G), L = G.people.list, name = small(vals.uname, 40), taken = function (me) { return L.some(function (q) { return q !== me && low(q.name) === low(name); }); };
+  switch (what) {
+  case "pick": if (L.some(function (q) { return q.id === value; })) { G.pick = value; G.wrong++; G.pv++; } return;
+  case "stay": G.stay = !!value; G.pv++; return;
+  case "hint": { var h = L.filter(function (q) { return q.id === G.pick; })[0]; tell(G, h && h.hint ? "The hint is: " + h.hint + "." : "There is no hint for this name."); return; }
+  case "in": { if (!G.gate) return; var q = L.filter(function (x) { return x.id === G.pick; })[0]; if (!q) return; if (!right(q, String(vals.upass || ""))) { G.wrong++; G.pv++; blip(G, "edge"); tell(G, vals.upass ? "That is not the password of " + q.name + ". Try again." : "Type your password first."); return; } enter(G, q); return; }
+  case "new": {
+    if (!G.gate && L.length) return; if (!name) { blip(G, "edge"); tell(G, "Type your name first."); return; } if (taken(null)) { blip(G, "edge"); tell(G, "There is an account with this name already. Choose another name."); return; } if (!newPass(G, vals)) return;
+    var first = !L.length, n = { id: "p" + newId().slice(1), name: name, slot: first ? G.people.free : "p" + newId().slice(1), salt: "", hash: "", n: ROUNDS, hint: small(vals.uhint, 100) }; lock(n, String(vals.upass || "")); L.push(n);
+    if (!first) { enter(G, n); return; } G.person = G.pick = n.id; G.people.who = G.stay ? n.id : ""; out(G, { people: G.people }); go(G, "home"); blip(G, "done"); tell(G, "Your account is made, and you are signed in as " + n.name + "." + (G.songs.length ? " Your " + plural(G.songs.length, "song") + " " + (G.songs.length === 1 ? "is" : "are") + " in it." : "")); return;
+  }
+  case "entered": { var E = G.entering; if (!E) return; G.entering = null; value = obj(value); if (value.bad) { G.people.who = ""; out(G, { people: G.people }); go(G, "signin"); blip(G, "edge"); tell(G, "Your songs cannot be opened now. Close the app, open it, and sign in again. Nothing is lost.", true); return; }
+    become(G, value.data || null, E.id); if (value.data) { out(G, { recs: recs(G) }); out(G, { tracks: G.tracks.map(function (t) { return t.id; }) }); } blip(G, "done"); tell(G, "Welcome" + (value.data ? " back" : "") + ", " + person(G).name + ". You have " + plural(G.songs.length, "song") + " and " + plural(G.tracks.length, "track") + "." + tellResume(G), true); if (G.gift) gift(G, G.gift); return; }
+  }
+  if (!p) return;
+  switch (what) {
+  case "out": case "drop": {
+    if (Object.keys(G.keeping).length) { blip(G, "edge"); tell(G, "Your last song is still going to My tracks. Try again in a moment."); return; }
+    if (what === "drop" && G.sure !== "account") { G.sure = "account"; G.pv++; tell(G, L.length > 1 ? "Press again to delete the account " + p.name + ", with " + plural(G.songs.length, "song") + " and " + plural(G.tracks.length, "track") + ". They cannot be brought back." : "Press again to take the account away. Your songs and tracks stay, and nobody has to sign in."); return; }
+    G.sure = null; stop(G); G.people.S = device(G); G.people.who = "";
+    if (what === "drop") { G.people.list = L = L.filter(function (q) { return q !== p; }); if (!L.length) { G.people.free = p.slot; G.person = ""; out(G, { people: G.people }); go(G, "home"); tell(G, "The account is gone. Your songs and tracks are still here."); return; } }
+    out(G, { people: G.people }); if (what === "drop") out(G, { drop: p.slot }); var last = p.id; become(G, null, ""); if (what === "out") G.pick = last; tell(G, what === "out" ? p.name + " is signed out. Everything is saved." : "The account " + p.name + " is deleted.", true); return;
+  }
+  case "name": if (!name || name === p.name) { blip(G, "edge"); tell(G, "Type another name first."); return; } if (taken(p)) { blip(G, "edge"); tell(G, "There is an account with this name already."); return; } p.name = name; out(G, { people: G.people }); G.pv++; tell(G, "Your name is now " + name + "."); return;
+  case "pass": if (!right(p, String(vals.uold || ""))) { G.wrong++; G.pv++; blip(G, "edge"); tell(G, "The old password is not right."); return; } if (!newPass(G, vals)) return; lock(p, String(vals.upass || "")); p.hint = small(vals.uhint, 100); out(G, { people: G.people }); go(G, "account"); blip(G, "done"); tell(G, p.hash ? "Your password is changed." : "You have no password now."); return;
+  }
+}
 // ---- Your own voice. The window records, keeps the recordings on this device, and tells what came out.
 function startRead(G, list, text) { if (G.playing) stop(G); G.rec = { mode: "read", list: list, i: 0, n: 0 }; go(G, "recording"); readNext(G, text); }
 function readNext(G, intro) {
   var R = G.rec, t = R.list[R.i]; R.id = newId(); G.pv++; var say = (intro ? intro + " " : "") + (G.S.sayLines ? t + "." : ""); out(G, { rec: { id: R.id, mode: "line", text: say.trim() } });
 }
 function startSing(G) {
-  var s = song(G), P = SST.compose(s, how(s)); P.guide = G.S.guide; if (G.playing) stop(G); out(G, { stop: true }); G.plan = P; G.ready = null; G.making = { stamp: null, then: ["sing"], pct: 0, from: "sing" }; go(G, "making"); tell(G, "Getting the band ready.", true); out(G, { make: P });
+  var s = song(G), P = SST.compose(s, how(s)); P.guide = G.S.guide; if (G.playing) stop(G); out(G, { stop: true }); G.plan = P; G.ready = null; G.trk = null; G.making = { stamp: null, then: ["sing"], pct: 0, from: "sing" }; go(G, "making"); tell(G, "Getting the band ready.", true); out(G, { make: P });
 }
 function stopRec(G, keep) { var R = G.rec; if (!R) return; if (R.mode === "sing" && keep) { out(G, { unrec: "keep" }); return; } G.rec = null; out(G, { unrec: "away" }); out(G, { stop: true }); go(G, R.mode); if (R.mode === "read") focus(G, "reads"); tell(G, R.mode === "read" ? "Stopped. " + readState(song(G)) : "Stopped. Nothing is kept.", true); }
 function readState(s) { var n = lines(s).length, h = haveRead(s); return h === n ? "All " + plural(n, "line") + " are read." : h + " of " + plural(n, "line") + (h === 1 ? " is" : " are") + " read."; }
@@ -221,18 +340,45 @@ var HELP = [
   ["Your recordings", "The microphone is only on after you press a button to record, and you hear when it begins. Recordings stay on this device and are never sent anywhere. The button Take away my recordings removes those of a song."],
   ["Play", "Space plays and stops. Comma goes back 10 seconds, and Period goes on 10 seconds. W says where the song is now."],
   ["My songs", "You can make as many songs as you like. There is no limit, only the room on your device. The list shows 50 at a time, and Up and Down go on to the next 50 by themselves. Home and End go to the first and the last song. With more than 10 songs there is a box to find one by a word from its name or its lyrics."],
-  ["Save", "W on the Save page makes a WAV sound file. MIDI is for other music programs, with the tune, the words and the band. The lyrics can be saved as text."],
+  ["My tracks", "When a song is finished, it goes to My tracks by itself, with its sound. K on the first page goes there. Enter plays a track and stops it, D downloads it, and Delete takes it away. When you change a song and make it again, you get a new track, so you can compare. A track is a finished recording: taking away a song or your recordings does not take away the track. A song of 3 minutes takes about 20 megabytes. In the settings you can turn this off."],
+  ["Links to your songs", "C copies a link to a song. It is on the page of a finished song, in My songs and in My tracks, and on the page Song links. Paste the link in a message or an email. Whoever opens it gets a web page that makes the same song and plays it. They do not need the app. The words and the tune are inside the link, and the song is not put on the internet, but everyone who has the link can read and hear it. Your own recorded voice does not go along, and Chiaki does not sing on the web page. To open a link in this app, paste it on the page Song links."],
+  ["Saving your progress", "Everything is saved by itself, all the time. Control S, or the button Save my progress, saves it now and tells you that it worked. When you open the app again, the first button goes on where you were."],
+  ["Sign in", "You can make an account with a name and a password. It is on this device only. There is no website behind it, so an account does not go to your other devices. Everyone who uses this device can have an account, with songs, tracks, recordings and settings of their own. The password keeps others out of your songs in this app, but it does not lock the files on the disk. Nobody can send you a new password when you forget it, so write a hint for yourself."],
+  ["Download your songs", "D downloads a song as a WAV file, which every program can play. It is on the page of a finished song and in My tracks. In My songs there is a button for it too; a song that is not finished is made first. In My tracks, F gives a FLAC file: it is smaller and sounds the same, and most players know it. On a computer, A downloads all your tracks. The files go in the folder Melody Sparkler in your music folder. A phone asks where to put the file, and a web browser puts it with your downloads. MIDI is for other music programs, with the tune, the words and the band. The lyrics can be saved as text."],
   ["Help the singer", "The singers say words the way a dictionary does. If a name or a word is sung wrong, write it the way it sounds. Lines of 6 to 12 syllables sing best."],
   ["Keys everywhere", "Escape goes back. F1 is help. F2 changes what speaks. F4 makes the music softer when something speaks. The letter at the start of a button presses that button."],
   ["Whose song is it", "The lines that Melody Sparkler gives you were written for this app, and the tunes are made new. You may use the songs you make in any way you like. For words from an AI, the rules of that AI count too."]
 ];
 function view(G) {
   var s = song(G), v = { id: G.page, title: "", lines: [], items: [], back: G.page === "home" ? null : "page:home" }, I = v.items, back = function (to, label) { v.back = to || "page:home"; I.push(btn(label || "Back", v.back)); }, playBtn = function () { return btn(G.playing ? "P. Stop" : "P. Play the song", "play", "p", true); };
-  if (G.page === "home") {
-    v.title = NAME; v.lines = [s ? "Open now: " + s.title + ", " + plural(rows(s).length, "line") + "." : "Make a song in two steps: first the lyrics, then the music."];
+  var me = person(G), staying = { t: "check", label: "Stay signed in on this device", act: "u:stay", value: G.stay }, secret = function (id, label, submit) { return { t: "entry", id: id, label: label, value: "", secret: true, long: true, submit: submit, turn: G.wrong }; };
+  if (G.page === "signin") {
+    var pk = G.people.list.filter(function (q) { return q.id === G.pick; })[0] || G.people.list[0]; v.back = null; v.title = "Sign in to " + NAME; v.lines = [pk.hash ? "Choose your name, and type your password." : "Choose your name. " + pk.name + " has no password."];
+    I.push(choose("Your name", "u:pick", pk.id, G.people.list.map(function (q) { return [q.id, q.name]; }))); if (pk.hash) I.push(secret("upass", "Password", "u:in")); I.push(btn("Sign in", "u:in", null, true)); I.push(staying); if (pk.hint) I.push(btn("Tell me my hint", "u:hint")); I.push(btn("Make a new account", "page:newuser")); I.push(btn("Settings", "page:settings")); I.push(btn("F1. Help", "page:help")); if (G.plat.canQuit) I.push(btn("Quit", "quit"));
+  } else if (G.page === "newuser") {
+    v.title = "Make an account"; v.lines = ["The account is on this device. Only the name is needed."]; I.push({ t: "entry", id: "uname", label: "Your name", value: "" }); I.push(secret("upass", "Password. It may stay empty")); I.push(secret("upass2", "The same password again")); I.push({ t: "entry", id: "uhint", label: "A hint for when you forget it. Everyone can read it", value: "", long: true, submit: "u:new" }); I.push(staying); I.push(btn("Make my account", "u:new", null, true));
+    I.push({ t: "text", text: (!G.gate && G.songs.length ? "Your " + plural(G.songs.length, "song") + " will be in this account. " : "") + "The password keeps others out of your songs in this app. It does not lock the files on the disk. Nobody can send you a new one, so remember it well." }); back();
+  } else if (G.page === "links") {
+    v.title = "Song links"; v.lines = [s ? "Open now: " + s.title + ". A link lets others hear it on a web page." : "When you have a song, you can copy a link to it here."]; if (s) { I.push(btn("C. Copy the link to " + s.title, "link:copy", "c", true)); I.push(btn("O. Choose another song", "page:mine", "o")); }
+    I.push({ t: "area", id: "link", small: true, label: "Paste a link that somebody sent you", value: "" }); I.push(btn("Open this link", "link:open", null, !s)); back();
+  } else if (G.page === "gift") {
+    v.title = "A song for you: " + s.title; v.lines = ["It has " + plural(rows(s).length, "line") + ", and the sound is " + SST.styleOf(s.M).name + ". It is now in My songs."]; I.push(btn("P. Play the song", "play", "p", true)); I.push(btn("L. Read the lyrics", "page:lyrics", "l")); I.push(btn("M. Change the music", "page:music", "m")); back("page:home", "Go to the first page");
+  } else if (G.page === "account") {
+    v.title = "My account"; v.lines = ["Signed in as " + me.name + ". " + plural(G.songs.length, "song") + " and " + plural(G.tracks.length, "track") + ", all saved by itself."]; I.push(btn("Sign out", "u:out", null, true)); I.push(btn("Save my progress", "now:save")); I.push(btn(me.hash ? "Change my password" : "Choose a password", "page:pass")); I.push({ t: "entry", id: "uname", label: "My name", value: me.name, submit: "u:name" }); I.push(btn("Change my name", "u:name"));
+    I.push(btn(G.sure === "account" ? "Yes, I am sure" : G.people.list.length > 1 ? "Delete my account, with my songs and tracks" : "Take my account away, and keep my songs", "u:drop")); back();
+  } else if (G.page === "pass") {
+    v.title = me.hash ? "Change my password" : "Choose a password"; v.lines = ["Leave the new password empty to have none."]; if (me.hash) I.push(secret("uold", "The old password")); I.push(secret("upass", "The new password")); I.push(secret("upass2", "The new password again")); I.push({ t: "entry", id: "uhint", label: "A hint for when you forget it. Everyone can read it", value: me.hint, long: true, submit: "u:pass" }); I.push(btn("Keep this password", "u:pass", null, true)); back("page:account");
+  } else if (G.page === "tracks") {
+    var TT = G.tracks, n0 = Object.keys(G.keeping).length; G.track = clamp(G.track, 0, Math.max(0, TT.length - 1)); var from = Math.floor(G.track / PAGE) * PAGE; v.title = "My tracks"; v.lines = [TT.length ? plural(TT.length, "track") + ", " + space(TT) + ". The newest is at the end. Up and Down to choose. Enter plays." : n0 ? "Your first track is on its way." : "There are no tracks yet. When a song is finished, it comes here by itself."]; if (TT.length && n0) v.lines.push("One more is on its way."); if (G.saved) v.lines.push(G.saved);
+    if (TT.length) { I.push({ t: "zone", id: "tracks", label: "My tracks", list: true, wrap: 1, cur: G.track - from, cells: TT.slice(from, from + PAGE).map(function (t, k) { return { label: t.title + ". " + t.about + ", " + time(t.secs) + (TT.length > PAGE ? ", " + (from + k + 1) + " of " + TT.length : ""), text: t.title, sub: t.about + ", " + time(t.secs) }; }) }); I.push(btn(G.playing ? "P. Stop" : "P. Play it", "play", "p", true)); I.push(btn("D. Download it, a WAV file", "track:save", "d")); I.push(btn("F. Download it as FLAC, a smaller file that sounds the same", "track:flac", "f")); I.push(btn("C. Copy the link to it", "track:link", "c")); I.push(btn("L. Open its lyrics and music", "track:song", "l")); I.push(btn(G.sure === TT[G.track].id ? "Yes, delete " + TT[G.track].title : "Delete it", "track:delete")); if (TT.length > 1 && G.plat.name !== "android") I.push(btn("A. Download all my tracks, as FLAC", "track:all", "a")); }
+    if (G.songs.length) I.push(btn("O. My songs, " + G.songs.length, "page:mine", "o")); back();
+  } else if (G.page === "home") {
+    v.title = NAME; v.lines = [(me ? "Signed in as " + me.name + ". " : "") + (s ? "Open now: " + s.title + ", " + plural(rows(s).length, "line") + "." : "Make a song in two steps: first the lyrics, then the music.")];
+    if (G.resume) I.push(btn("C. Go on where I was: " + resumeText(G), "resume", "c", true));
     I.push(btn("1. Make lyrics for me", "page:make", "1", !s)); I.push(btn("2. Write or paste my own lyrics", "page:write", "2")); I.push(btn("3. Make lyrics with an AI helper", "page:ai", "3"));
-    if (s) { I.push(btn("L. Read or change the lyrics", "page:lyrics", "l")); I.push(btn("M. Add the music", "page:music", "m", true)); I.push(btn(G.playing ? "P. Stop" : "P. Play the song", "play", "p")); I.push(btn("O. My songs, " + G.songs.length, "page:mine", "o")); I.push(btn("S. Save as a sound file, and more", "page:save", "s")); }
-    I.push(btn("Settings", "page:settings")); I.push(btn("Set up the AI", "page:aiset")); if (G.plat.neural) I.push(btn("Better singer: Chiaki", "page:chiaki")); I.push(btn("F1. Help", "page:help")); if (G.plat.canQuit) I.push(btn("Quit", "quit"));
+    if (s) { I.push(btn("L. Read or change the lyrics", "page:lyrics", "l")); I.push(btn("M. Add the music", "page:music", "m", !G.resume)); I.push(btn(G.playing ? "P. Stop" : "P. Play the song", "play", "p")); I.push(btn("O. My songs, " + G.songs.length, "page:mine", "o")); I.push(btn("S. Download the song, and more", "page:save", "s")); }
+    if (s || G.tracks.length) { I.push(btn("K. My tracks, " + G.tracks.length, "page:tracks", "k")); I.push(btn("Save my progress", "now:save")); } I.push(me ? btn("U. My account: " + me.name, "page:account", "u") : btn("U. Make an account, to sign in", "page:newuser", "u"));
+    I.push(btn("N. Song links", "page:links", "n")); I.push(btn("Settings", "page:settings")); I.push(btn("Set up the AI", "page:aiset")); if (G.plat.neural) I.push(btn("Better singer: Chiaki", "page:chiaki")); I.push(btn("F1. Help", "page:help")); if (G.plat.canQuit) I.push(btn("Quit", "quit"));
   } else if (G.page === "make") {
     var W = G.want; v.title = "Make lyrics for me"; v.lines = ["Only the first choice is needed. The three boxes may stay empty."];
     I.push(choose("What is the song about", "w:theme", W.theme, SSL.THEMES.map(function (t) { return [t.id, t.name]; }))); I.push({ t: "entry", id: "name", label: "A name to put in the song", value: W.name, submit: "w:go" }); I.push({ t: "entry", id: "thing", label: "A thing or place, such as: the old blue truck", value: W.thing, submit: "w:go" }); I.push({ t: "entry", id: "hook", label: "The line that comes back in the chorus", value: W.hook, submit: "w:go", long: true });
@@ -249,7 +395,7 @@ function view(G) {
   } else if (G.page === "aiset") {
     var C = G.S.ai === "claude", O = G.S.ai === "local"; v.title = "Set up the AI"; v.lines = ["You can always copy a request to any AI. Here you choose one that this app asks by itself."];
     I.push(choose("Which AI", "set:ai", G.S.ai, [["off", "None"], ["claude", "Claude, on the internet, with your own key"]].concat(G.plat.local ? [["local", "Ollama, free, on this computer"]] : [])));
-    if (C) { if (G.plat.hasKey) { I.push(choose("Model", "set:aiModel", G.S.aiModel, SSA.MODELS)); I.push(btn("Check that it works", "ai:check", null, true)); I.push(btn("Forget my key", "ai:forget")); } else { I.push({ t: "entry", id: "key", label: "Your Claude key", value: "", secret: true, long: true, submit: "ai:keep" }); I.push(btn("Keep this key, and check it", "ai:keep", null, true)); } I.push({ t: "text", text: "You make a key at platform.claude.com, with an account that has some credit. It is not the same as a Claude subscription. A song usually costs a few cents. What you ask is sent to Anthropic, the maker of Claude." }); }
+    if (C) { if (G.plat.hasKey) { I.push(choose("Model", "set:aiModel", G.S.aiModel, SSA.MODELS)); I.push(btn("Check that it works", "ai:check", null, true)); I.push(btn("Forget my key", "ai:forget")); } else { I.push({ t: "entry", id: "key", label: "Your Claude key", value: "", secret: true, long: true, submit: "ai:keep" }); I.push(btn("Keep this key, and check it", "ai:keep", null, true)); } I.push({ t: "text", text: "You make a key at platform.claude.com, with an account that has some credit. It is not the same as a Claude subscription. A song usually costs a few cents. What you ask is sent to Anthropic, the maker of Claude." + (G.people.list.length ? " Everyone who signs in on this device uses the same key." : "") }); }
     if (O) { if (G.models.length) I.push(choose("Model", "set:aiLocal", G.S.aiLocal, G.models.map(function (m) { return [m, m]; }))); I.push(btn("Check that it works", "ai:check", null, true)); if (!G.models.length) I.push(btn("Download a writer, about 2 gigabytes", "ai:pull")); I.push({ t: "text", text: "First install Ollama from ollama.com and start it. Then nothing leaves this computer. A song can take some minutes, and it is simpler than one from Claude." }); }
     back();
   } else if (G.page === "asking") {
@@ -297,19 +443,19 @@ function view(G) {
   } else if (G.page === "making") {
     v.title = G.making.then[0] === "sing" ? "Getting the band ready" : "Making your song"; v.lines = [G.making.pct + " percent done."]; v.back = "stopmaking"; I.push(btn("Stop", "stopmaking", null, true));
   } else if (G.page === "song") {
-    var P = G.plan; v.title = s.title; v.lines = [SST.styleOf(P).name + ", " + CST.sayNote(P.key, "key") + " " + P.mode + ", " + time(P.secs) + ". Space plays and stops."]; G.part = clamp(G.part, 0, P.parts.length - 1);
+    var P = G.plan; v.title = s.title; v.lines = [SST.styleOf(P).name + ", " + CST.sayNote(P.key, "key") + " " + P.mode + ", " + time(P.secs) + ". Space plays and stops."]; if (G.S.keep) v.lines.push(trackOf(G, s) ? "This song is in My tracks." : "This song goes to My tracks."); G.part = clamp(G.part, 0, P.parts.length - 1);
     I.push(playBtn()); I.push({ t: "row", label: "Go to", items: [btn("From the start", "go:start"), btn("Back 10 seconds", "go:back"), btn("On 10 seconds", "go:on")] });
     I.push({ t: "zone", id: "parts", label: "Parts of the song. Enter plays from there", list: true, wrap: 1, cur: G.part, cells: P.parts.map(function (x) { var f = x.part === undefined ? null : s.parts[x.part].lines[0]; return { label: x.name + (f ? ". " + f : ""), text: x.name, sub: f || "" }; }) });
-    I.push(btn("T. Another tune", "m:tune", "t")); I.push(btn("M. Change the style or the singer", "page:music", "m")); I.push(btn("L. Change the lyrics", "page:lyrics", "l")); I.push(btn("S. Save the song", "page:save", "s")); back();
+    I.push(btn("T. Another tune", "m:tune", "t")); I.push(btn("M. Change the style or the singer", "page:music", "m")); I.push(btn("L. Change the lyrics", "page:lyrics", "l")); I.push(btn("D. Download the song, a WAV file", "x:wav", "d")); I.push(btn("C. Copy the link to this song", "link:copy", "c")); I.push(btn("S. Other ways to save it", "page:save", "s")); I.push(btn("K. My tracks", "page:tracks", "k")); back();
   } else if (G.page === "save") {
-    v.title = "Save " + s.title; v.lines = [G.plat.saveTo || "You choose where the file goes."]; if (G.saved) v.lines.push(G.saved); if ((SST.who(s.M.singer) || {}).kind === "neural") v.lines.push("When you share this song, write: Vocal: CHiAKi (DiffSinger).");
-    I.push(btn("W. Save the song as sound, a WAV file", "x:wav", "w", true)); I.push(btn("I. Save as MIDI, for music programs", "x:mid", "i")); I.push(btn("T. Save the lyrics as text", "x:txt", "t")); back(isReady(G) ? "page:song" : "page:home");
+    v.title = "Download " + s.title; v.lines = [G.plat.saveTo || "You choose where the file goes."]; if (G.saved) v.lines.push(G.saved); if ((SST.who(s.M.singer) || {}).kind === "neural") v.lines.push("When you share this song, write: Vocal: CHiAKi (DiffSinger).");
+    I.push(btn("W. Download the song, a WAV file", "x:wav", "w", true)); I.push(btn("I. Download as MIDI, for music programs", "x:mid", "i")); I.push(btn("T. Download the lyrics as text", "x:txt", "t")); back(isReady(G) ? "page:song" : "page:home");
   } else if (G.page === "mine") {
     v.title = "My songs"; v.lines = [plural(G.songs.length, "song") + ". Up and Down to choose. Enter opens it."]; G.mine = clamp(G.mine, 0, Math.max(0, G.songs.length - 1)); var A = mineAt(G), m = A.l.length ? G.songs[G.mine] : null, many = A.l.length > PAGE; if (G.find) v.lines.push(A.l.length ? plural(A.l.length, "song") + " with " + G.find + "." : "No song with " + G.find + ".");
-    if (m) { I.push({ t: "zone", id: "mine", label: "My songs", list: true, wrap: 1, cur: A.p - A.from, cells: A.l.slice(A.from, A.from + PAGE).map(function (i, k) { var x = G.songs[i]; return { label: x.title + (i === G.cur ? ", open now" : "") + ". " + SST.styleOf(x.M).name + ", " + plural(rows(x).length, "line") + (many ? ", " + (A.from + k + 1) + " of " + A.l.length : ""), text: x.title, sub: SST.styleOf(x.M).name, sel: i === G.cur }; }) }); I.push(btn("Open it", "o:open", null, true)); I.push(btn("D. Make a second one like it", "o:double", "d")); I.push(btn(G.sure === G.mine ? "Yes, delete " + m.title : "Delete it", "o:delete")); } if (G.songs.length > 10 || G.find) { I.push({ t: "entry", id: "find", label: "Find a song. Type a word from its name or its lyrics", value: G.find, submit: "o:find" }); I.push(btn("Find", "o:find")); } if (G.find) I.push(btn("Show all songs", "o:all")); if (G.gone) I.push(btn("Bring back " + G.gone.s.title, "o:back")); back();
+    if (m) { I.push({ t: "zone", id: "mine", label: "My songs", list: true, wrap: 1, cur: A.p - A.from, cells: A.l.slice(A.from, A.from + PAGE).map(function (i, k) { var x = G.songs[i]; return { label: x.title + (i === G.cur ? ", open now" : "") + ". " + SST.styleOf(x.M).name + ", " + plural(rows(x).length, "line") + (many ? ", " + (A.from + k + 1) + " of " + A.l.length : ""), text: x.title, sub: SST.styleOf(x.M).name, sel: i === G.cur }; }) }); I.push(btn("Open it", "o:open", null, true)); I.push(btn("C. Copy the link to it", "o:link", "c")); I.push(btn("Download it, a WAV file", "o:get")); I.push(btn("D. Make a second one like it", "o:double", "d")); I.push(btn(G.sure === G.mine ? "Yes, delete " + m.title : "Delete it", "o:delete")); } if (G.songs.length > 10 || G.find) { I.push({ t: "entry", id: "find", label: "Find a song. Type a word from its name or its lyrics", value: G.find, submit: "o:find" }); I.push(btn("Find", "o:find")); } if (G.find) I.push(btn("Show all songs", "o:all")); if (G.gone) I.push(btn("Bring back " + G.gone.s.title, "o:back")); I.push(btn("K. My tracks, " + G.tracks.length, "page:tracks", "k")); back();
   } else if (G.page === "settings") {
     var S = G.S; v.title = "Settings"; I.push(choose("What speaks", "set:talk", S.talk, [["auto", "Choose by itself"], ["reader", "My screen reader"], ["voice", G.plat.name === "android" ? "The phone's own voice" : "The computer's own voice"], ["off", "Nothing"]])); I.push(choose("How fast the voice is", "set:rate", S.rate, [[0.7, "Slow"], [1, "Normal"], [1.3, "Fast"], [1.7, "Very fast"]])); I.push(choose("How loud", "set:volume", S.volume, [20, 40, 60, 80, 100].map(function (n) { return [n, String(n)]; })));
-    [["duck", "F4. Make the music softer when something speaks"], ["ui", "Short sounds"], ["large", "Large text"], ["contrast", "High contrast"]].forEach(function (x) { I.push({ t: "check", label: x[1], act: "set:" + x[0], value: S[x[0]] }); }); back();
+    [["duck", "F4. Make the music softer when something speaks"], ["ui", "Short sounds"]].concat(G.gate ? [] : [["keep", "Keep every finished song in My tracks"]], [["large", "Large text"], ["contrast", "High contrast"]]).forEach(function (x) { I.push({ t: "check", label: x[1], act: "set:" + x[0], value: S[x[0]] }); }); back();
   } else if (G.page === "help") { v.title = "Help"; HELP.forEach(function (h) { I.push({ t: "text", text: h[0] + ". " + h[1] }); }); I.push({ t: "text", text: NAME + " " + VERSION + ". Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3). Free software, GNU AGPL version 3 or later. It only uses the internet when you ask Claude for help, or when you download Chiaki. The voice CHiAKi, version 1.8.3, is by the makers of chiaki.ch and has its own terms, which come with her. How words sound comes from the CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University." }); back(); }
   return v;
 }
@@ -317,9 +463,13 @@ function view(G) {
 function genre(G, s, text) { text = genreName(text); if (text === s.M.genre) return; mark(G); s.M.genre = text; s.M.tempo = 0; s.M = music(s.M); changed(G); }
 function heard(g) { var o = SSG.find(g); return (o.known ? o.name + ": " : "I do not know the genre " + g + ", so I made up a sound for it: ") + SSG.tell(o) + "." + (o.known ? "" : " Another name for it may come closer."); }
 // ---- Buttons and lists
-var NEEDS = { aichange: 1, lyrics: 1, all: 1, music: 1, save: 1, song: 1, line: 1, sing: 1, read: 1 }, ZONE = { lyrics: "lines", song: "parts", mine: "mine" };
+var NEEDS = { aichange: 1, lyrics: 1, all: 1, music: 1, save: 1, song: 1, line: 1, sing: 1, read: 1, gift: 1 }, ZONE = { lyrics: "lines", song: "parts", mine: "mine", tracks: "tracks" };
 function act0(G, a, value, vals) {
-  var p = a.split(":"), num = parseFloat(value), s = song(G); vals = vals || {}; if (a !== "o:delete") G.sure = null; if (vals.line !== undefined && G.page === "line") G.draft = vals.line;
+  var p = a.split(":"), num = parseFloat(value), s = song(G); vals = vals || {};
+  // These come by themselves, whatever page is open.
+  if (a === "track:kept") { gotTrack(G, value); return; } if (a === "now:done") { blip(G, value ? "done" : "edge"); tell(G, value ? "Saved. " + plural(G.songs.length, "song") + " and " + plural(G.tracks.length, "track") + "." : "Sorry, your progress could not be saved. Is there room on this device?"); return; }
+  if (G.entering && !/^(u:entered|quit)$/.test(a)) return; if (G.opening && !/^(track:opened|chiaki|ended|saved|store)/.test(a)) { G.opening = null; out(G, { unopen: true }); }
+  if (!/^(o:delete|track:delete|u:drop)$/.test(a)) G.sure = null; if (vals.line !== undefined && G.page === "line") G.draft = vals.line;
   // Choosing something on the first page must not empty the boxes.
   if (G.page === "make") ["name", "thing", "hook"].forEach(function (k) { if (vals[k] !== undefined) G.want[k] = SSL.clean(vals[k], { name: 30, thing: 40, hook: 60 }[k]); });
   if (G.page === "ai" && vals.idea !== undefined) G.want.idea = longText(vals.idea); if (G.page === "aichange" && vals.wish !== undefined) G.wish = longText(vals.wish);
@@ -329,14 +479,19 @@ function act0(G, a, value, vals) {
   if (G.rec && !/^(rec|me:(keep|away)|chiaki|quit)/.test(a)) return;
   if (G.making && !/^(progress|made|stopmaking|chiaki|quit)$/.test(p[0])) return;
   switch (p[0]) {
-  case "page": if (NEEDS[p[1]] && !s) { tell(G, "There is no song yet. Make some lyrics first."); return; } if (p[1] === "song" && !isReady(G)) p[1] = "music"; if (G.playing && /^(make|write|mine|all|ai|aichange)$/.test(p[1])) stop(G); G.saved = null; if (p[1] === "mine") { G.mine = Math.max(0, G.cur); G.find = ""; } if (p[1] === "aipaste") G.pasteFor = "new"; go(G, p[1]); if (ZONE[p[1]] && p[1] !== "song" && G.songs.length) focus(G, ZONE[p[1]]); return;
+  case "page": if (NEEDS[p[1]] && !s) { tell(G, "There is no song yet. Make some lyrics first."); return; } if (p[1] === "song" && !isReady(G)) p[1] = "music"; if (p[1] === "account" || p[1] === "pass") { if (!person(G)) return; } if (p[1] === "newuser" && person(G)) return; if (G.playing && (G.trk || /^(make|write|mine|all|ai|aichange|tracks|newuser|links)$/.test(p[1]))) stop(G); G.saved = null; if (p[1] === "mine") { G.mine = Math.max(0, G.cur); G.find = ""; } if (p[1] === "tracks") G.track = Math.max(0, G.tracks.length - 1); if (p[1] === "aipaste") G.pasteFor = "new"; go(G, p[1]); if (ZONE[p[1]] && p[1] !== "song" && G.songs.length) if (p[1] !== "tracks" || G.tracks.length) focus(G, ZONE[p[1]]); return;
   case "rec": gotRec(G, value); return;
   case "me": if (p[1] === "keep" || p[1] === "away") stopRec(G, p[1] === "keep"); else mine(G, p[1], value); return;
   case "chiaki": chiaki(G, p[1], value); return;
   case "play": toggle(G); return;
+  case "track": if (p[1] === "opened") opened(G, value); else tracks(G, p[1]); return;
+  case "link": if (p[1] === "open") openLink(G, value || vals.link); else if (p[1] === "bad") tell(G, "Sorry, it could not be copied. This browser does not allow it.", true); else if (s) copyLink(G, s); return;
+  case "u": user(G, p[1], value, vals); return;
+  case "now": if (!G.gate) { save(G); out(G, { keepnow: true }); } return;
+  case "resume": { var rs = G.resume; if (!rs) return; act0(G, "page:" + rs.page, undefined, {}); if (rs.page === "lyrics" && song(G)) { G.at = clamp(rs.at, 0, rows(song(G)).length - 1); focus(G, "lines"); } return; }
   case "go": if (p[1] === "start") need(G, ["play", 0]); else skip(G, p[1] === "back" ? -10 : 10); if (G.page !== "making") G.pv++; return;
   case "progress": if (G.making) { G.making.pct = num; G.pv++; } return;
-  case "made": { var K = G.making; if (!K) return; G.making = null; if (!value) { go(G, K.from); tell(G, "Sorry, the song could not be made.", true); return; } if (K.then[0] === "sing") { G.rec = { mode: "sing", id: newId() }; go(G, "recording"); out(G, { rec: { id: G.rec.id, mode: "song" } }); return; } G.ready = K.stamp; G.part = 0; if (K.then[0] === "play") { go(G, "song"); then_(G, K.then); } else { go(G, "save"); then_(G, K.then); } return; }
+  case "made": { var K = G.making; if (!K) return; G.making = null; if (!value) { go(G, K.from); tell(G, "Sorry, the song could not be made.", true); return; } if (K.then[0] === "sing") { G.rec = { mode: "sing", id: newId() }; go(G, "recording"); out(G, { rec: { id: G.rec.id, mode: "song" } }); return; } G.ready = K.stamp; finished(G, K.then); keepTrack(G); return; }
   case "stopmaking": { if (!G.making) return; var from = G.making.from; G.making = null; out(G, { unmake: true }); go(G, from); tell(G, "Stopped."); return; }
   case "ended": if (G.playing) { G.playing = false; G.pos = 0; G.pv++; } return;
   case "ai": if (p[1] === "got") gotAI(G, value); else if (p[1] === "still") { if (G.asking) tell(G, "Still " + (G.asking.kind === "pull" ? "downloading." : G.asking.kind === "check" ? "checking." : "writing.")); } else ai(G, p[1], value, vals); return;
@@ -353,7 +508,7 @@ function act0(G, a, value, vals) {
   case "o": { if (p[1] === "find" || p[1] === "all") { G.find = p[1] === "find" ? SSL.clean(vals.find, 60) : ""; G.sure = null; var F = mineAt(G); if (G.find && F.l.length) G.mine = F.l[0]; G.pv++; if (F.l.length) focus(G, "mine"); tell(G, !G.find ? "All " + plural(G.songs.length, "song") + "." : F.l.length ? plural(F.l.length, "song") + " with " + G.find + "." : "No song with " + G.find + "."); return; }
     var was = mineAt(G), i = G.mine, m = was.l.length ? G.songs[i] : null;
     if (p[1] === "back") { if (!G.gone) return; G.find = ""; G.songs.splice(G.gone.i, 0, G.gone.s); G.cur = G.mine = G.gone.i; G.gone = null; G.undo = []; G.redo = []; save(G); G.pv++; focus(G, "mine"); return; } if (!m) return;
-    if (p[1] === "open") { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); go(G, "lyrics"); focus(G, "lines"); tell(G, m.title + " is open."); } else if (p[1] === "double") { if (add(G, clone(m))) { G.find = ""; G.mine = G.cur; G.pv++; focus(G, "mine"); } }
+    if (p[1] === "open") opens(G, i); else if (p[1] === "link") copyLink(G, m); else if (p[1] === "get") { if (i !== G.cur) { stop(G); G.cur = i; G.at = 0; G.pos = 0; G.undo = []; G.redo = []; save(G); G.pv++; } need(G, ["save", "wav"]); } else if (p[1] === "double") { if (add(G, clone(m))) { G.find = ""; G.mine = G.cur; G.pv++; focus(G, "mine"); } }
     else if (p[1] === "delete") { if (G.sure !== i) { G.sure = i; G.pv++; tell(G, "Press the button again to delete " + m.title + "."); return; } G.sure = null; stop(G); G.songs.splice(i, 1); if (G.find) { var now = mineAt(G).l; if (now.length) G.mine = now[Math.min(was.p, now.length - 1)]; } G.gone = { s: m, i: i }; G.cur = clamp(G.cur > i ? G.cur - 1 : G.cur, G.songs.length ? 0 : -1, G.songs.length - 1); G.undo = []; G.redo = []; G.at = 0; save(G); G.pv++; blip(G, "gone"); if (mineAt(G).l.length) focus(G, "mine"); tell(G, "Deleted " + m.title + ". The button Bring back undoes it."); } return; }
   case "set": { var q = p[1]; if (!(q in DEFAULTS)) return; if (q === "aiModel") value = one(SSA.MODELS, value, DEFAULTS.aiModel); if (q === "guide") value = one(GUIDES, value, "voice"); if (q === "ai" && !(value === "claude" || value === "local" && G.plat.local)) value = "off"; G.S[q] = typeof DEFAULTS[q] === "number" ? num : typeof DEFAULTS[q] === "boolean" ? !!value : value; save(G); G.pv++; if (q === "volume") out(G, { volume: true }); return; }
   }
@@ -374,19 +529,20 @@ function lyric(G, what, value, vals) {
 // A line was clicked or touched.
 function cell(G, zone, i) {
   if (zone === "lines") { var same = G.at === i; G.at = i; focus(G, "lines"); if (same) { lyric(G, "edit"); G.focus = null; } } else if (zone === "reads") { G.readAt = i; mine(G, "one"); } else if (zone === "ideas") { G.idea = i; G.draft = lineIdeas(G)[i]; G.pv++; focus(G, "ideas"); tell(G, "It is in the box. Press Keep it, or change it first."); }
-  else if (zone === "parts") { G.part = i; focus(G, "parts"); need(G, ["play", Math.max(0, SST.secOf(G.plan, G.plan.parts[i].at) - 0.6)]); } else if (zone === "mine") { landed(G, zone, i); focus(G, "mine"); G.pv++; }
+  else if (zone === "parts") { G.part = i; focus(G, "parts"); need(G, ["play", Math.max(0, SST.secOf(G.plan, G.plan.parts[i].at) - 0.6)]); } else if (zone === "mine") { landed(G, zone, i); focus(G, "mine"); G.pv++; } else if (zone === "tracks") { landed(G, zone, i); focus(G, "tracks"); tracks(G, "enter"); }
 }
 // ---- Keys. zone: which list the person is in, or null. Gives back null when the key does nothing here.
 function zoneKey(G, zone, k) {
-  var get = { lines: ["at", function () { return rows(song(G)).length; }], ideas: ["idea", function () { return lineIdeas(G).length; }], reads: ["readAt", function () { return lines(song(G)).length; }], parts: ["part", function () { return G.plan.parts.length; }], mine: ["mine", function () { return A.l.length; }] }[zone], A = zone === "mine" ? mineAt(G) : null; if (!get) return false;
+  var get = { lines: ["at", function () { return rows(song(G)).length; }], ideas: ["idea", function () { return lineIdeas(G).length; }], reads: ["readAt", function () { return lines(song(G)).length; }], parts: ["part", function () { return G.plan.parts.length; }], mine: ["mine", function () { return A.l.length; }], tracks: ["track", function () { return G.tracks.length; }] }[zone], A = zone === "mine" ? mineAt(G) : null; if (!get) return false;
   var n = get[1](), i = A ? A.p : G[get[0]], t = { up: i - 1, left: i - 1, down: i + 1, right: i + 1, home: 0, end: n - 1, pageup: Math.max(0, i - 8), pagedown: Math.min(n - 1, i + 8) }[k];
-  if (t !== undefined) { focus(G, zone); if (t < 0 || t >= n) { blip(G, "edge"); return true; } G[get[0]] = A ? A.l[t] : t; if (zone === "mine") { G.sure = null; G.pv++; } return true; }
-  if (k === "enter") { if (zone === "lines") lyric(G, "edit"); else if (zone === "mine") act0(G, "o:open"); else cell(G, zone, i); return true; }
+  if (t !== undefined) { focus(G, zone); if (t < 0 || t >= n) { blip(G, "edge"); return true; } G[get[0]] = A ? A.l[t] : t; if (zone === "mine" || zone === "tracks") { G.sure = null; G.pv++; } return true; }
+  if (k === "enter") { if (zone === "lines") lyric(G, "edit"); else if (zone === "mine") act0(G, "o:open"); else if (zone === "tracks") act0(G, "track:enter"); else cell(G, zone, i); return true; }
   if (zone === "lines") { var a = { "ctrl+up": "up", "ctrl+down": "down", "delete": "remove", n: "other", a: "add" }[k]; if (a) { lyric(G, a); return true; } }
-  if (zone === "mine" && k === "delete") { act0(G, "o:delete"); return true; } return false;
+  if (zone === "mine" && k === "delete") { act0(G, "o:delete"); return true; } if (zone === "tracks" && k === "delete") { act0(G, "track:delete"); return true; } return false;
 }
 function key0(G, k, zone, vals) {
   var v = view(G), S = G.S; if (zone && !v.items.some(function (i) { return i.t === "zone" && i.id === zone; })) zone = null;
+  if (G.entering) return true; if (k === "ctrl+s") { if (!G.gate) act0(G, "now:save"); return true; }
   if (G.asking) { if (k === "escape") { act0(G, "stopai"); return true; } return false; }
   if (G.rec) { if (k === "escape") { act0(G, "me:away"); return true; } return false; }
   if (G.making) { if (k === "escape") { act0(G, "stopmaking"); return true; } return false; }
@@ -401,17 +557,20 @@ function key0(G, k, zone, vals) {
   if (k === "space" || (k === "p" && song(G))) { act0(G, "play", undefined, vals); return true; } if (k === "," || k === ".") { skip(G, k === "," ? -10 : 10); return true; } if (k === "w") { tell(G, where(G)); return true; }
   return false;
 }
-function run(G, f) { G.ev = []; var r = f(), ev = G.ev; G.ev = []; return r === false ? null : ev; }
-function start(G) { return run(G, function () { out(G, { recs: recs(G) }); if (G.first) tell(G, "Welcome to Melody Sparkler. First you make the lyrics, and then the app adds the music and sings your song. The first button makes lyrics for you. F1 is help."); }); }
+function run(G, f) { G.ev = []; var r = f(), ev = G.ev; G.ev = []; if (G.page === "lyrics" && G.place) G.place.at = G.at; return r === false ? null : ev; }
+function start(G) { return run(G, function () { if (G.gate) { tell(G, "Welcome to Melody Sparkler. Choose your name, and sign in."); return; }
+  // Only when the songs were read: a save that could not be opened must not empty the recordings and the tracks.
+  if (!G.first) { out(G, { recs: recs(G) }); out(G, { tracks: G.tracks.map(function (t) { return t.id; }) }); if (person(G) || G.resume) tell(G, "Welcome back" + (person(G) ? ", " + person(G).name : "") + "." + tellResume(G)); }
+  if (G.first) tell(G, "Welcome to Melody Sparkler. First you make the lyrics, and then the app adds the music and sings your song. The first button makes lyrics for you. F1 is help."); }); }
 function act(G, a, value, vals) { return run(G, function () { act0(G, a, value, vals); }) || []; }
 function key(G, k, zone, vals) { return run(G, function () { return key0(G, k, zone, vals); }); }
 // The window asks which list must be focused, once.
 function takeFocus(G) { var f = G.focus; G.focus = null; return f; }
-function zoneCur(G, id) { if (id === "mine") { var A = mineAt(G); return A.p - A.from; } return { lines: G.at, ideas: G.idea, reads: G.readAt, parts: G.part }[id] || 0; }
+function zoneCur(G, id) { if (id === "mine") { var A = mineAt(G); return A.p - A.from; } if (id === "tracks") return G.track % PAGE; return { lines: G.at, ideas: G.idea, reads: G.readAt, parts: G.part }[id] || 0; }
 // Tab or a screen reader went to another line by itself: follow it.
-function landed(G, zone, i) { if (zone === "mine") { var A = mineAt(G); if (i >= 0 && A.from + i < A.l.length) G.mine = A.l[A.from + i]; return; } var f = { lines: "at", ideas: "idea", reads: "readAt", parts: "part" }[zone]; if (f && i >= 0) G[f] = i; }
+function landed(G, zone, i) { if (zone === "tracks") { i += Math.floor(G.track / PAGE) * PAGE; if (i >= 0 && i < G.tracks.length) G.track = i; return; } if (zone === "mine") { var A = mineAt(G); if (i >= 0 && A.from + i < A.l.length) G.mine = A.l[A.from + i]; return; } var f = { lines: "at", ideas: "idea", reads: "readAt", parts: "part" }[zone]; if (f && i >= 0) G[f] = i; }
 // Which line of the list is heard now, or -1.
 function nowAt(G, zone, sec) { if (!G.playing || !G.plan || !isReady(G)) return -1; if (zone === "parts") return SST.partAt(G.plan, sec); if (zone !== "lines") return -1; var l = SST.lineAt(G.plan, sec); return l ? rows(song(G)).findIndex(function (r) { return r[0] === l.part && r[1] === l.line; }) : -1; }
-return { VERSION: VERSION, NAME: NAME, newApp: newApp, start: start, view: view, act: act, key: key, takeFocus: takeFocus, zoneCur: zoneCur, landed: landed, nowAt: nowAt, song: song, rows: rows, isReady: isReady, recs: recs };
+return { VERSION: VERSION, NAME: NAME, newApp: newApp, start: start, view: view, act: act, key: key, takeFocus: takeFocus, zoneCur: zoneCur, landed: landed, nowAt: nowAt, song: song, rows: rows, isReady: isReady, recs: recs, link: link, unlink: unlink, slotOf: slotOf };
 })();
 if (typeof module !== "undefined") module.exports = SS;

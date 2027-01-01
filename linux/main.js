@@ -15,21 +15,33 @@ const HERE = GLib.path_get_dirname(System.programPath || System.programInvocatio
 const WWW = GLib.build_filenamev([HERE, "..", "www"]);
 const SILENT = !!GLib.getenv("BP_SILENT");   // tests: no speech, and every sound goes to a silent output
 function readText(path) { const [, bytes] = GLib.file_get_contents(path); return new TextDecoder().decode(bytes); }
-const { SST, CSY, SSY, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "neural.js", "yourvoice.js", "genre.js", "tune.js", "ai.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SSY, SS })");
+const { SST, CSY, SSY, STR, SS } = (0, eval)(["dict.js", "words.js", "lyrics.js", "theory.js", "synth.js", "voice.js", "neural.js", "yourvoice.js", "genre.js", "tune.js", "ai.js", "track.js", "song.js"].map(f => readText(GLib.build_filenamev([WWW, f])).replace(/^if \(typeof module.*$/m, "")).join("\n;\n") + "\n;({ SST, CSY, SSY, STR, SS })");
 
 // ---- Files
 // The app was called Song Spark before 1.2.0. Your songs and settings stay in that folder.
-const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), "song-spark"]), SAVE = GLib.build_filenamev([CONFIG_DIR, "save.json"]), KEYFILE = GLib.build_filenamev([CONFIG_DIR, "ai-key"]);
+const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), "song-spark"]), PEOPLE = GLib.build_filenamev([CONFIG_DIR, "people.json"]), KEYFILE = GLib.build_filenamev([CONFIG_DIR, "ai-key"]);
 const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), "melody-sparkler", String(new Gio.Credentials().get_unix_pid())]);
 const MUSIC_DIR = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.build_filenamev([GLib.get_home_dir(), "Music"]), "Melody Sparkler"]);
+// Everyone who signs in has a place of their own: slot. The first account has the place "", where the songs always were.
+let SLOT = "", SAVE = "", VOICES = "", TRACKS = "";
+function readJson(path) { try { return JSON.parse(readText(path)); } catch (e) { return null; } }
+function writePeople(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(PEOPLE + ".new", JSON.stringify(v)); GLib.chmod(PEOPLE + ".new", 0o600); GLib.rename(PEOPLE + ".new", PEOPLE); } catch (e) { logError(e, "people"); } }
 function loadSave() { try { return JSON.parse(readText(SAVE)); } catch (e) { return null; } }
-function writeSave(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(SAVE + ".new", JSON.stringify(v)); GLib.rename(SAVE + ".new", SAVE); } catch (e) { logError(e, "not saved"); } }
+function writeSave(v) { try { GLib.mkdir_with_parents(CONFIG_DIR, 0o700); GLib.file_set_contents(SAVE + ".new", JSON.stringify(v)); GLib.rename(SAVE + ".new", SAVE); return true; } catch (e) { logError(e, "not saved"); return false; } }
 // The key for the AI has a file of its own that only you can read. It is not in the save file.
 // Your own recordings, and the singer Chiaki, each in a folder of their own.
 // Recordings and Chiaki stay in the folder with the name of the app from 1.2.0 to 1.4.0.
-const DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), "song-shaker"]), VOICES = GLib.build_filenamev([DATA_DIR, "recordings"]), CHIAKI = GLib.build_filenamev([DATA_DIR, "chiaki-1.8.3"]), PYTHON = GLib.getenv("MELODY_SPARKLER_PYTHON") || "python3";
+const DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), "song-shaker"]), CHIAKI = GLib.build_filenamev([DATA_DIR, "chiaki-1.8.3"]), PYTHON = GLib.getenv("MELODY_SPARKLER_PYTHON") || "python3";
+const placeFiles = slot => { const end = slot ? "-" + slot : ""; return [GLib.build_filenamev([CONFIG_DIR, "save" + end + ".json"]), GLib.build_filenamev([DATA_DIR, "recordings" + end]), GLib.build_filenamev([DATA_DIR, "tracks" + end])]; };
+function usePlace(slot) { SLOT = slot; [SAVE, VOICES, TRACKS] = placeFiles(slot); } usePlace("");
+// Only the files that this app made there, and then the empty folder.
+function dropPlace(slot) {
+  const [save, voices, tracks] = placeFiles(slot); for (const [dir, re] of [[voices, /^v[0-9a-z]+\.wav$/], [tracks, /^t[0-9a-z]+\.flac$/]]) { cleanFolder(dir, re, []); try { Gio.File.new_for_path(dir).delete(null); } catch (e) { /* none, or something else is in it */ } } try { Gio.File.new_for_path(save).delete(null); } catch (e) { /* none */ }
+}
+function cleanFolder(dir, re, keep) { try { const d = Gio.File.new_for_path(dir), l = d.enumerate_children("standard::name", 0, null); let i; while ((i = l.next_file(null))) { const n = i.get_name(); if (re.test(n) && keep.indexOf(n.replace(/\.\w+$/, "")) < 0) d.get_child(n).delete(null); } } catch (e) { /* there are none */ } }
+const trackFile = id => GLib.build_filenamev([TRACKS, id + ".flac"]);
 const voiceFile = id => GLib.build_filenamev([VOICES, id + ".wav"]);
-function cleanVoices(keep) { try { const d = Gio.File.new_for_path(VOICES), l = d.enumerate_children("standard::name", 0, null); let i; while ((i = l.next_file(null))) { const n = i.get_name(); if (/^v[0-9a-z]+\.wav$/.test(n) && keep.indexOf(n.slice(0, -4)) < 0) d.get_child(n).delete(null); } } catch (e) { /* there are none */ } }
+const cleanVoices = keep => cleanFolder(VOICES, /^v[0-9a-z]+\.wav$/, keep), cleanTracks = keep => cleanFolder(TRACKS, /^t[0-9a-z]+\.flac$/, keep);
 function writeKey(k) {
   const f = Gio.File.new_for_path(KEYFILE); if (!k) { try { f.delete(null); } catch (e) { /* there is none */ } return; } GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
   const s = f.replace(null, false, Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null); s.write_all(new TextEncoder().encode(k + "\n"), null); s.close(null); GLib.chmod(KEYFILE, 0o600);
@@ -91,7 +103,7 @@ class Sounds {
   once(sound) { if (!this.ok) return; if (this.note) this.halt(this.note); this.n = (this.n + 1) % 8; const p = GLib.build_filenamev([CACHE_DIR, "line" + this.n + ".wav"]); GLib.file_set_contents(p, CSY.wavFloat(sound)); this.note = this.shot(p, this.volume()); }
   ui(name) { if (!this.ok) return; const p = GLib.build_filenamev([CACHE_DIR, "ui-" + name + ".wav"]); if (!GLib.file_test(p, GLib.FileTest.EXISTS)) GLib.file_set_contents(p, CSY.wavFloat(CSY.ui(name))); this.shot(p, this.volume() * 0.7); }
   // The finished song waits in one file; it can start anywhere.
-  keep(sound) { this.stop(); this.song = CSY.wav24(sound); if (this.ok) { this.path = GLib.build_filenamev([CACHE_DIR, "song.wav"]); GLib.file_set_contents(this.path, this.song); } }
+  keep(sound) { this.stop(); this.raw = sound; this.song = CSY.wav24(sound); if (this.ok) { this.path = GLib.build_filenamev([CACHE_DIR, "song.wav"]); GLib.file_set_contents(this.path, this.song); } }
   play(from) {
     this.stop(); if (this.note) this.halt(this.note); if (!this.ok || !this.song) return; const pb = this.bin(); if (!pb) return;
     const l = { pb, from, going: false, gone: false }, bus = l.bus = pb.get_bus(); pb.set_property("uri", GLib.filename_to_uri(this.path, null)); pb.set_property("volume", Math.min(1.5, this.volume())); bus.add_signal_watch(); this.cur = l;
@@ -151,7 +163,8 @@ const KEYS = { Up: "up", Down: "down", Left: "left", Right: "right", KP_Up: "up"
 class Win {
   constructor(app) {
     this.reader = !SILENT && screenReaderRunning();
-    this.G = SS.newApp(loadSave(), { name: "linux", canQuit: true, local: true, mic: Gst !== null, neural: true, chiaki: Singer.ready() ? "ready" : "none", hasKey: GLib.file_test(KEYFILE, GLib.FileTest.EXISTS), position: () => this.sounds.position(), saveTo: "The file goes in " + MUSIC_DIR + "." });
+    const who = readJson(PEOPLE), slot = SS.slotOf(who); usePlace(slot || ""); this.keeps = [];
+    this.G = SS.newApp(slot === null ? null : loadSave(), { name: "linux", canQuit: true, local: true, mic: Gst !== null, neural: true, chiaki: Singer.ready() ? "ready" : "none", hasKey: GLib.file_test(KEYFILE, GLib.FileTest.EXISTS), position: () => this.sounds.position(), saveTo: "The file goes in " + MUSIC_DIR + "." }, who);
     this.speaker = new Speaker(); this.sounds = new Sounds(this); this.mic = new Mic(); this.singer = new Singer(); this.nodes = []; this.zones = {}; this.shape = ""; this.shownPv = 0; this.spoken = [];
     this.win = new Gtk.ApplicationWindow({ application: app, title: SS.NAME, default_width: 980, default_height: 860 });
     this.css = new Gtk.CssProvider(); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), this.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -189,6 +202,15 @@ class Win {
       if (e.once) this.sounds.once(SST.render(e.once));
       if (e.unmake) { this.job = null; this.singer.close(); }
       if (e.recs) cleanVoices(e.recs);
+      if (e.tracks) cleanTracks(e.tracks);
+      if (e.keep) this.keepTrack(e.keep, this.sounds.raw);
+      if (e.open) this.openTrack(e.open);
+      if (e.unopen) this.opening = null;
+      if (e.untrack) { try { Gio.File.new_for_path(trackFile(e.untrack)).delete(null); } catch (err) { /* gone */ } }
+      if (e.people) writePeople(e.people);
+      if (e.enter !== undefined) GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { if (this.closed) return false; if (G.dirty) this.persist(); usePlace(e.enter); this.run(SS.act(G, "u:entered", { data: loadSave() })); return false; });
+      if (e.drop !== undefined) dropPlace(e.drop);
+      if (e.keepnow) { const ok = this.persist(); GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { if (!this.closed) this.run(SS.act(G, "now:done", ok)); return false; }); }
       if (e.unrec) this.finish(e.unrec === "keep");
       if (e.rec) this.record(e.rec);
       if (e.hearrec) { const x = this.take(e.hearrec); if (x) this.sounds.once({ l: x, r: x }); }
@@ -200,12 +222,23 @@ class Win {
       if (e.volume) this.sounds.loud(1);
       if (e.clip) Gtk.Clipboard.get_default(Gdk.Display.get_default()).set_text(e.clip, -1);
       if (e.save) GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => { this.saveFile(e); return false; });
+      if (e.saveall) this.saveAll(e.saveall);
       if (e.quit) { GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { this.quit(); return false; }); }
     }
-    if (G.dirty) { G.dirty = false; writeSave(G.store); }
+    this.sounds.raw = null; if (G.dirty) this.persist();
     const style = G.S.large + "," + G.S.contrast; if (this.styled !== style) { this.styled = style; this.applyStyle(); }
     const zone = SS.takeFocus(G); this.coming = zone && !fromRow; if (G.pv !== this.shownPv) this.render(); this.coming = false;
     if (zone) { if (fromRow && this.zones[zone]) this.roll(zone); else this.focusCell(zone); }
+  }
+  persist() { this.G.dirty = false; return this.G.gate || writeSave(this.G.store); }
+  // ---- My tracks: the sound of every finished song, packed as FLAC, a little at a time.
+  slowly(job, then, going, soon) { GLib.timeout_add(soon ? GLib.PRIORITY_DEFAULT : GLib.PRIORITY_DEFAULT_IDLE, 5, () => { if (this.closed || !going()) return false; try { const t = GLib.get_monotonic_time(); while (GLib.get_monotonic_time() - t < 12000) if (job.step()) { then(job); return false; } } catch (e) { logError(e, "track"); then(null); return false; } return true; }); }
+  keepTrack(id, sound) { this.keeps.push({ id, job: STR.pack(sound) }); if (this.keeps.length === 1) this.nextKeep(); }
+  nextKeep() { const k = this.keeps[0]; if (k) this.slowly(k.job, job => { const r = this.keptTrack(k, job); this.keeps.shift(); this.nextKeep(); this.run(SS.act(this.G, "track:kept", r)); }, () => true); }
+  keptTrack(k, job) { let ok = false; if (job) try { GLib.mkdir_with_parents(TRACKS, 0o700); GLib.file_set_contents(trackFile(k.id), job.bytes); GLib.chmod(trackFile(k.id), 0o600); ok = true; } catch (e) { logError(e, "track"); } return { id: k.id, ok, size: ok ? job.bytes.length : 0 }; }
+  openTrack(id) {
+    const me = this.opening = {}, done = job => { if (this.opening !== me) return; this.opening = null; let ok = false; if (job) try { this.job = null; this.sounds.keep(job.sound); ok = true; } catch (e) { logError(e, "track"); } this.run(SS.act(this.G, "track:opened", { id, ok })); };
+    let job = null; try { job = STR.open(GLib.file_get_contents(trackFile(id))[1]); } catch (e) { logError(e, "track"); } if (job) this.slowly(job, done, () => this.opening === me, true); else GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { done(null); return false; });
   }
   // The song is made a little at a time, so the window and the screen reader go on working.
   makeSong(plan) {
@@ -270,13 +303,21 @@ class Win {
   }
   values() { const v = {}; for (const n of this.nodes) if (n.entry || n.area) v[n.id] = this.textOf(n); return v; }
   textOf(n) { return n.entry ? n.entry.get_text() : n.area.get_buffer().text || ""; }
+  // Puts a file in the music folder, and never over one that is there already.
+  putFile(name, bytes) {
+    GLib.mkdir_with_parents(MUSIC_DIR, 0o755); const dot = name.lastIndexOf("."), base = name.slice(0, dot), end = name.slice(dot); let file = name; for (let i = 2; GLib.file_test(GLib.build_filenamev([MUSIC_DIR, file]), GLib.FileTest.EXISTS); i++) file = base + " " + i + end;
+    GLib.file_set_contents(GLib.build_filenamev([MUSIC_DIR, file]), bytes); return file;
+  }
   saveFile(e) {
-    let answer;
-    try {
-      GLib.mkdir_with_parents(MUSIC_DIR, 0o755); const dot = e.name.lastIndexOf("."), base = e.name.slice(0, dot), end = e.name.slice(dot); let file = e.name; for (let i = 2; GLib.file_test(GLib.build_filenamev([MUSIC_DIR, file]), GLib.FileTest.EXISTS); i++) file = base + " " + i + end;
-      GLib.file_set_contents(GLib.build_filenamev([MUSIC_DIR, file]), e.save === "wav" ? this.sounds.song : e.save === "mid" ? SST.midi(e.plan) : new TextEncoder().encode(e.text)); answer = "Saved as " + file + ", in the folder Melody Sparkler in your music folder.";
-    } catch (err) { logError(err, "save"); answer = "Sorry, the file could not be saved."; }
+    let answer; try { answer = "Saved as " + this.putFile(e.name, e.save === "wav" ? this.sounds.song : e.save === "flac" ? GLib.file_get_contents(trackFile(e.track))[1] : e.save === "mid" ? SST.midi(e.plan) : new TextEncoder().encode(e.text)) + ", in the folder Melody Sparkler in your music folder."; } catch (err) { logError(err, "save"); answer = "Sorry, the file could not be saved."; }
     this.run(SS.act(this.G, "saved", answer));
+  }
+  // All tracks, one at a time, so the window goes on working. The answer tells how many really came.
+  saveAll(list) {
+    let i = 0, n = 0; GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 10, () => {
+      if (this.closed) return false; if (i < list.length) { const x = list[i++]; try { this.putFile(x.name, GLib.file_get_contents(trackFile(x.id))[1]); n++; } catch (e) { logError(e, "save"); } return true; }
+      this.run(SS.act(this.G, "saved", (n === list.length ? "Saved all " + n : "Saved " + n + " of " + list.length) + " tracks, in the folder Melody Sparkler in your music folder.")); return false;
+    });
   }
   // ---- The page. When only something on it changed, only that is changed, so a screen reader stays where it is.
   cellFor(zone, i) {
@@ -332,7 +373,8 @@ class Win {
       try { const pa = n.f.get_popup_accessible(), menu = pa && pa.get_widget ? pa.get_widget() : null; if (menu) { menu.get_accessible(); menu.get_children().forEach((c, k) => { c.get_accessible();
         // Without a screen reader, the app voice says each entry of the open list.
         if (!c._heard && it.options[k]) { c._heard = true; c.connect("select", () => { if (this.mode() === "voice" && !this.filling && menu.get_mapped()) this.speak(it.options[k][1], true); }); } }); } } catch (e) { /* older GTK */ }
-    } else if (it.t === "entry" && (it.value || "") !== n.given) { n.given = it.value || ""; if (n.entry.get_text() !== n.given) n.entry.set_text(n.given); }
+    } else if (it.t === "entry" && n.turn !== it.turn) { n.turn = it.turn; n.entry.set_text(""); }
+    else if (it.t === "entry" && (it.value || "") !== n.given) { n.given = it.value || ""; if (n.entry.get_text() !== n.given) n.entry.set_text(n.given); }
     else if (it.t === "zone") { this.name(n.w, it.label); this.fillZone(this.zones[it.id], it); }
     this.filling = false;
   }
@@ -370,13 +412,15 @@ class Win {
     k = (ctrl ? "ctrl+" : "") + (shift && k !== "=" ? "shift+" : "") + k; return this.press(k);
   }
   press(k) {
-    const w = this.win.get_focus(), cell = w && w._cell; if ((w instanceof Gtk.Entry || w instanceof Gtk.TextView) && !/^(escape|f\d)$/.test(k)) return false;
+    const w = this.win.get_focus(), cell = w && w._cell; if ((w instanceof Gtk.Entry || w instanceof Gtk.TextView) && !/^(escape|f\d|ctrl\+s)$/.test(k)) return false;
     if (w instanceof Gtk.Label && /^ctrl\+c$/.test(k) && w.get_selection_bounds()[0]) return false;
     if (w && w._row && /^(left|right|home|end)$/.test(k)) { const l = w._row.row, i = l.indexOf(w), n = k === "home" ? 0 : k === "end" ? l.length - 1 : i + (k === "left" ? -1 : 1); if (l[n]) { l[n].set_can_focus(true); l[n].grab_focus(); l[i].set_can_focus(false); } return true; }
     if (!cell && /^(enter|space)$/.test(k)) return false;   // these press the button
     const evs = SS.key(this.G, k, cell ? cell.zone : null, this.values()); if (!evs) return false; this.run(evs); return true;
   }
-  quit() { if (this.closed) return; this.closed = true; this.stopAI(); this.finish(false); this.singer.close(); if (this.getting) { this.getting.force_exit(); this.getChiaki("stop"); } cleanVoices(SS.recs(this.G)); if (this.beat) GLib.source_remove(this.beat); if (this.ducked) GLib.source_remove(this.ducked); this.sounds.close(); this.speaker.close(); writeSave(this.G.store); this.win.destroy(); }
+  quit() { if (this.closed) return; this.closed = true; this.stopAI(); this.finish(false); this.singer.close(); if (this.getting) { this.getting.force_exit(); this.getChiaki("stop"); } if (!this.G.gate) cleanVoices(SS.recs(this.G));
+    // A track that is not packed yet is finished first; that takes a second or two.
+    this.win.hide(); for (const k of this.keeps) { try { while (!k.job.step()); SS.act(this.G, "track:kept", this.keptTrack(k, k.job)); } catch (e) { logError(e, "track"); } } if (this.beat) GLib.source_remove(this.beat); if (this.ducked) GLib.source_remove(this.ducked); this.sounds.close(); this.speaker.close(); this.persist(); this.win.destroy(); }
 }
 
 // A check for tests: makes lyrics, changes them, makes the song, plays and saves it, through the window's own buttons and keys.
@@ -390,14 +434,24 @@ async function selfTest(w) {
   w.press("down"); w.press("enter"); must(w.shownId === "line" && w.win.get_focus() instanceof Gtk.Entry, "the box: " + label()); await shot("k4-line"); const z = w.zones.ideas; if (z) { z.cells[0].b.clicked(); must(w.nodes[0].entry.get_text() === z.cells[0].it.label, "an idea goes in the box"); } w.nodes[0].entry.set_text("We sang along with every song"); click(/^Hear it sung/); await pause(500); if (w.sounds.ok) must(w.sounds.note, "sings one line"); click(/^Keep it/); must(w.shownId === "lyrics" && label() === "We sang along with every song", "kept: " + label());
   click(/^M\. Add the music/); must(w.shownId === "music", "music"); const pickOne = (a, v) => w.nodes[SS.view(G).items.findIndex(x => x.act === a)].f.set_active_id(v), typed = () => w.nodes.find(n => n.id === "genre").entry; typed().set_text("Celtic punk"); click(/^Use this genre/); must(SS.song(G).M.genre === "Celtic punk" && w.nodes[0].f.get_active_id() === "own" && w.spoken.slice(-3).some(t => /^Celtic punk: harp/.test(t)), "a typed genre: " + w.spoken.slice(-2)); await shot("k5-genre"); typed().set_text("slow zydeco"); w.nodes[SS.view(G).items.findIndex(x => /^T\. /.test(x.label || ""))].f.grab_focus(); w.press("l"); w.act("page:music"); must(SS.song(G).M.genre === "slow zydeco" && typed().get_text() === "slow zydeco", "a key keeps the box"); pickOne("m:style", "folk"); must(typed().get_text() === "", "the list empties the box"); pickOne("m:singer", "man"); must(SS.song(G).M.singer === "man" && SS.song(G).M.style === "folk" && !SS.song(G).M.genre, "choices"); await shot("k5-music"); const start = GLib.get_monotonic_time(); let beats = 0; const beat = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => { beats++; return true; }); click(/^P\. Make the song/); must(w.shownId === "making", "making"); await shot("k6-making"); await made(); GLib.source_remove(beat); const secs = (GLib.get_monotonic_time() - start) / 1e6; must(beats > secs * 8, "the window goes on working: " + beats + " in " + secs); must(w.shownId === "song" && G.playing, "the song page: " + w.shownId);
   await pause(900); if (w.sounds.ok) { const p = w.sounds.position(); must(p > 0.3 && p < 3, "it plays: " + p); w.press("."); await pause(700); must(w.sounds.position() > p + 9, "10 seconds on: " + w.sounds.position()); must(w.now >= 0, "marked"); w.act("play"); must(!w.sounds.cur && G.pos > 9, "stops"); w.act("play"); await pause(500); must(w.sounds.position() > 9, "goes on from there: " + w.sounds.position()); w.focusCell("parts"); w.press("down"); w.press("down"); w.press("enter"); await pause(500); must(Math.abs(w.sounds.position() - SST.secOf(G.plan, G.plan.parts[2].at)) < 1.6, "from a part: " + w.sounds.position()); w.sounds.play(G.plan.secs - 1); for (let i = 0; i < 60 && G.playing; i++) await pause(50); must(!G.playing, "the end is noticed"); } await shot("k7-song");
-  click(/^S\. Save/); for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); await pause(400); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } const names = []; { const e = Gio.File.new_for_path(MUSIC_DIR).enumerate_children("standard::name,standard::size", 0, null); let i; while ((i = e.next_file(null))) names.push([i.get_name(), i.get_size()]); } must(names.length === 3 && names.some(x => /\.wav$/.test(x[0]) && x[1] > 1e7), "real files: " + names); await shot("k8-save");
+  click(/^S\. Other/); for (const [re, end] of [[/^W\./, "wav"], [/^I\./, "mid"], [/^T\./, "txt"]]) { G.saved = null; click(re); await pause(400); must(G.saved && G.saved.indexOf("." + end) > 0, "saved " + end + ": " + G.saved); } const names = []; { const e = Gio.File.new_for_path(MUSIC_DIR).enumerate_children("standard::name,standard::size", 0, null); let i; while ((i = e.next_file(null))) names.push([i.get_name(), i.get_size()]); } must(names.length === 3 && names.some(x => /\.wav$/.test(x[0]) && x[1] > 1e7), "real files: " + names); await shot("k8-save");
   w.press("escape"); w.press("escape"); must(w.shownId === "home", "home: " + w.shownId); click(/^2\./); const area = w.nodes.find(n => n.area).area; area.get_buffer().set_text("Carol and Josh went down to the sea\nThey sang to the fish and the fish sang to me\n\nSing it again\nUnder the rain\n\nThe boat was too small and the waves were too tall\nBut nobody minded the water at all\n\nSing it again\nUnder the rain", -1); await shot("k9-write"); click(/^Use these words/); must(SS.song(G).parts.map(p => p.t).join() === "verse,chorus,verse,chorus", "finds the chorus"); must(SS.song(G).title === "Sing it again", "its name");
   for (const a of ["all", "mine", "settings", "help"]) { w.act("page:" + a); await shot("k10-" + a); } { const had = G.songs.length, one = JSON.stringify(G.songs[0]), shown = () => w.zones.mine.cells; for (let i = 0; i < 8000; i++) { const s = JSON.parse(one); s.title = "Many " + i; G.songs.push(s); } w.act("page:mine"); w.act("o:double"); must(JSON.parse(readText(SAVE)).songs.length === had + 8001, "thousands of songs are saved"); const t = GLib.get_monotonic_time(); w.press("home"); for (let i = 0; i < 50; i++) w.press("down"); must(shown().length === 50 && G.mine === 50 && / 51 of /.test(label()), "over the edge: " + label()); must(GLib.get_monotonic_time() - t < 6e6, "the long list is quick: " + (GLib.get_monotonic_time() - t) / 1e6); await shot("k10-many"); w.nodes.find(n => n.id === "find").entry.set_text("many 7777"); click(/^Find/); must(/^Many 7777/.test(label()) && shown().length === 1, "found: " + label()); await shot("k10-found"); w.press("escape"); G.songs.splice(had); G.cur = had - 1; w.act("page:mine"); w.act("o:open"); must(JSON.parse(readText(SAVE)).songs.length === had, "few again"); }
   w.act("page:settings"); w.act("set:contrast", true); w.act("set:large", true); await shot("k11-contrast"); w.act("page:music"); click(/^P\. Make/); await pause(30); if (G.making) { click(/^Stop/); must(!G.making && w.shownId === "music", "stopped"); await pause(200); must(!G.ready, "nothing is made"); }
   await voiceTest(w, { must, pause, shot, label, click, made });
   if (GLib.getenv("BP_AI_URL")) await aiTest(w, { must, pause, shot, label, text, click });
-  must(JSON.parse(readText(SAVE)).songs.length === (GLib.getenv("BP_AI_URL") ? 5 : 2), "saved songs"); must(w.spoken.some(t => /^Verse 1/.test(t)), "the voice says the lines");
+  must(JSON.parse(readText(SAVE)).songs.length === (GLib.getenv("BP_AI_URL") ? 5 : 2), "saved songs"); await peopleTest(w, { must, pause, shot, label, click }); must(w.spoken.some(t => /^Verse 1/.test(t)), "the voice says the lines");
   print("SELFTEST OK 2 songs, made in " + secs.toFixed(1) + " seconds, " + w.spoken.length + " lines spoken"); w.quit();
+}
+// My tracks, saved progress and signing in, with the real files.
+async function peopleTest(w, { must, pause, shot, label, click }) {
+  const G = w.G, box = id => w.nodes.find(n => n.id === id).entry, said = re => w.spoken.slice(-6).some(t => re.test(t)), until = async (f, what) => { for (let i = 0; i < 400 && !f(); i++) await pause(25); must(f(), what + ": " + w.shownId + ", " + w.spoken.slice(-3)); }, files = dir => { const l = []; try { const e = Gio.File.new_for_path(dir).enumerate_children("standard::name", 0, null); let i; while ((i = e.next_file(null))) l.push(i.get_name()); } catch (e) { /* none */ } return l; };
+  await until(() => !w.keeps.length, "all songs are kept"); const n = G.songs.length, m = G.tracks.length, Q = "Tr0mmel!", home = TRACKS; must(m >= 1 && files(TRACKS).length === m && G.tracks.every(t => t.size > 1e5), "finished songs are kept: " + m + ", " + files(TRACKS)); w.act("page:home"); click(/^K\. My tracks/); must(w.shownId === "tracks" && w.zones.tracks.cells.length === m, "the tracks: " + label()); w.press("home"); must(G.track === 0, "the first"); await shot("k40-tracks"); w.press("enter"); await until(() => G.playing && (w.sounds.cur || !w.sounds.ok), "a track plays"); await pause(700); if (w.sounds.ok) must(w.sounds.position() > 0.2, "and goes on"); w.press("enter"); must(!w.sounds.cur, "and stops");
+  for (const [re, want] of [[/^D\. /, /\.wav/], [/^F\. /, /\.flac/]].concat(m > 1 ? [[/^A\. /, new RegExp("^Saved all " + m + " tracks")]] : [])) { G.saved = null; click(re); await until(() => G.saved, "saved"); must(want.test(G.saved), G.saved); } must(files(MUSIC_DIR).filter(f => /\.flac$/.test(f)).length === (m > 1 ? m + 1 : 1), "the files are there: " + files(MUSIC_DIR)); click(/^L\. Open/); must(w.shownId === "lyrics", "its song"); w.act("play"); must(!G.making && G.opening, "not made again"); const t1 = GLib.get_monotonic_time(); await until(() => w.shownId === "song" && G.playing, "the song from its track"); print("SELFTEST a track of " + Math.round(G.plan.secs) + " seconds opened in " + ((GLib.get_monotonic_time() - t1) / 1e6).toFixed(1)); w.act("play"); const n2 = G.songs.length;
+  { const l = SS.link(SS.song(G)), k = G.songs.length; w.act("page:links"); await shot("k45-links"); w.nodes.find(n => n.area).area.get_buffer().set_text(l, -1); click(/^Open this/); must(w.shownId === "gift" && G.songs.length === k, "a link to a song that is here: " + w.shownId); await shot("k46-gift"); w.act("link:copy"); must(Gtk.Clipboard.get_default(Gdk.Display.get_default()).wait_for_text() === l, "the link is on the clipboard"); }
+  w.press("ctrl+s"); await until(() => said(/^Saved\. /), "progress is saved"); w.act("page:home"); click(/^U\. Make/); box("uname").set_text("Josh"); box("upass").set_text(Q); box("upass2").set_text(Q); await shot("k41-newuser"); click(/^Make my account/); must(w.shownId === "home" && G.person && G.songs.length === n2 && n2 >= n, "an account"); await shot("k42-home"); click(/^U\. My account/); await shot("k43-account"); click(/^Sign out/); must(w.shownId === "signin" && !G.songs.length, "signed out"); await shot("k44-signin"); must(!readText(PEOPLE).includes(Q) && !readText(SAVE).includes(Q) && !w.spoken.some(t => t.includes(Q)), "the password is kept nowhere, and never spoken"); must((Gio.File.new_for_path(PEOPLE).query_info("unix::mode", 0, null).get_attribute_uint32("unix::mode") & 0o777) === 0o600, "only you can read the accounts");
+  box("upass").set_text("wrong"); box("upass").grab_focus(); box("upass").activate(); must(G.gate && said(/not the password/) && box("upass").get_text() === "", "a wrong password, and an empty box"); box("upass").set_text(Q); box("upass").activate(); await until(() => !G.gate, "signed in"); must(G.songs.length === n2 && G.tracks.length === m && w.shownId === "home", "everything is there"); w.act("u:out"); click(/^Make a new/); box("uname").set_text("Carol"); click(/^Make my account/); await until(() => !G.gate, "a second account"); const slot = SLOT, hers = TRACKS; must(slot && !G.songs.length && hers !== home, "it is empty"); w.act("w:go"); w.act("page:music"); click(/^P\. Make/); await until(() => !G.making && G.playing, "her song"); w.act("play"); await until(() => !w.keeps.length && G.tracks.length === 1, "her track"); must(files(hers).length === 1 && files(home).length === m, "tracks of her own"); must(JSON.parse(readText(PEOPLE)).list.length === 2, "both accounts are kept");
+  const save = SAVE; w.act("page:account"); w.act("u:drop"); w.act("u:drop"); must(G.gate && !GLib.file_test(save, GLib.FileTest.EXISTS) && !GLib.file_test(hers, GLib.FileTest.EXISTS), "her account is gone"); box("upass").set_text(Q); click(/^Sign in/); await until(() => !G.gate, "Josh again"); must(G.songs.length === n2 && files(home).length === m, "nothing of his is gone"); w.act("u:drop"); w.act("u:drop"); must(!G.gate && !G.person && G.songs.length === n2, "no accounts any more");
 }
 // Your own voice, with a sound file in place of the microphone; and Chiaki, when BP_CHIAKI_URL says where she is.
 async function voiceTest(w, { must, pause, shot, label, click, made }) {
